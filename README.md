@@ -34,11 +34,9 @@ In Chinese (by default it follows Claude Code's own language; switch any time wi
   attention (yellow at 80%, red at 95%), or when at its pace it will **run out before it resets**:
   the pace of the last two hours when there is one, else the window's average so far.
 - **Last line** (dim): session age, turns, running background tasks, prompt-cache hit rate and how long
-  the cache stays warm (yellow in its last five minutes; "cache expired" once it has), the estimated cost when billed per token, how long the last turn took, and its
-  output speed (`104 tok/s`: output tokens over the requests' time, the wait for the first token
-  included, tools not; kept from the turn before while an answer is under 100 tokens).
+  the cache stays warm (yellow in its last five minutes; "cache expired" once it has), the estimated cost when billed per token, and how long the last turn took.
 
-Everything is grey except the bars, and a figure only turns colour when it needs attention.
+Everything is grey except the bars and the model, and any other figure only turns colour when it needs attention.
 `/gauge` has the rest: context by category, auto-compaction distance, the model, tool calls,
 per-turn tokens, reset times, the cache's last miss cause and the cost.
 
@@ -53,13 +51,16 @@ forecasts, then the bars go; on the last line the last turn and the turn count.
 
 ## Turn end line
 
-Under each turn's end line, what the turn cost and a copy button:
+Under each turn's end line, what the turn cost, its output speed and a copy button:
 
 ```
 ✻ Baked for 1m 8s
-  cost: $0.42     ⧉
+  cost: $0.42 · 98 tok/s     ⧉
 ```
 
+- **Speed**: the turn's output tokens over its requests' time, the wait for the first token
+  included, tools and subagents not; green from 50, yellow from 20, red below. Left out when the
+  turn wrote under 100 tokens, too few to say.
 - **Copy**: in the fullscreen terminal, click **⧉** to put that turn's answer on the
   clipboard; it turns into `✓ copied`. On the main screen clicks do not reach it, so the line
   reads `⧉ /copy`: Claude Code's own `/copy` copies the latest answer.
@@ -122,7 +123,7 @@ Set these in `/config` (or when installing):
 | `refreshSeconds` | 30 | countdown refresh between turns |
 | `showSession` | true | session details on the last line |
 | `showLastTurn` | true | what the last turn added and took |
-| `turnFooter` | true | cost and a ⧉ copy button on each turn's end line |
+| `turnFooter` | true | cost, output speed and a ⧉ copy button on each turn's end line |
 
 ## Install
 

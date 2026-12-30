@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.8 — 2026-12-30
+
+- The output speed moves from the last line to each turn's end line, beside the cost
+  (`cost: $0.42 · 98 tok/s`), so every turn keeps its own. Left out under 100 tokens.
+- It is coloured: green from 50 tok/s, yellow from 20, red below.
+
 ## 0.12.7 — 2026-12-30
 
 - The last line ends with the output speed, such as `104 tok/s`: the latest turn's output tokens

@@ -191,13 +191,19 @@ test('a switch of model or effort shows at once, before any request', async ($, 
   expect(await drawn()).toContain('Sonnet 5.5 (Max)')
 })
 
-test("the turn's output speed: tokens over request time, tools and subagents left out", async ($, on) => {
+test("a turn's end line shows its output speed: tokens over request time, tools and subagents left out", async ($, on) => {
   let now = NOW
   let usage = { output_tokens: 0 }
   let took = 0
   on('clock.now', () => ({ value: now }))
   on('clock.after', () => ({ value: undefined }))
+  on('session.usage', () => ({
+    value: { context: { window: 400_000, tokens: 100_000, percent: 25 }, rateLimits: [], cost: { usd: 1 }, startedAt: NOW },
+  }))
+  on('session.messages', () => ({ value: [{ role: 'assistant' as const, text: 'an answer', toolUses: [] }] }))
   on('session.measure', (_, e) => ({ changed: e.changed }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('turn.complete', () => ({ text: '' }))
   on('turn.step', async function* (_, e) {
     now += took
     return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage } as never
@@ -208,27 +214,35 @@ test("the turn's output speed: tokens over request time, tools and subagents lef
     const it = $.turn.step({ turnId, index: 0, model: 'claude-opus-5-6', messageCount: 1, agentId } as never)
     for await (const _ of it as AsyncIterable<unknown>) void _
   }
-  const drawn = async () => {
-    const ui = await $.ui.mount({ plugin: 'usage-gauge', surface: 'terminal', component: 'PromptHint', props: { isDraft: false, isWorking: false, hint: '' } })
+  const prompt = () => $.prompt.submit({ text: 'hi', wait: false, origin: { kind: 'composer' } })
+  const done = (turnId: string, durationMs: number) =>
+    $.turn.complete({ answer: 'an answer', durationMs, isAborted: false, turnId, reason: 'answer' })
+  const line = async (durationMs: number) => {
+    const ui = await $.ui.mount({ plugin: 'usage-gauge', surface: 'terminal', component: 'TurnDuration', props: { word: 'Baked', durationMs } })
     const text = JSON.stringify(await ui.find({ type: 'Box' }))
     await ui.unmount()
     return text
   }
-  await $.session.measure({ context: { window: 400_000, tokens: 100_000, percent: 25 }, rateLimits: [], changed: ['context'] })
 
-  // Too few tokens to say.
-  await step('t1', 4, 1500)
-  expect(await drawn()).not.toContain('tok/s')
-
-  await step('t2', 100, 2000)
+  await prompt()
+  await step('t1', 100, 2000)
   now += 60_000 // a tool runs
-  await step('t2', 700, 6000)
+  await step('t1', 700, 6000)
   await step('a', 5000, 1000, 'a1')
-  expect(await drawn()).toContain('100 tok/s')
+  // Drawn before the turn is recorded, then after.
+  expect(await line(now - NOW)).toContain('100 tok/s')
+  await done('t1', 69_000)
+  expect(await line(69_000)).toContain('100 tok/s')
 
-  // A short answer keeps the last speed; a new turn starts its own count.
-  await step('t3', 4, 1500)
-  expect(await drawn()).toContain('100 tok/s')
-  await step('t4', 200, 4000)
-  expect(await drawn()).toContain('50 tok/s')
+  // Too few tokens to say: no speed, not the turn before's; that line keeps its own.
+  now += 60_000
+  const at = now
+  await prompt()
+  expect(await line(now - at)).not.toContain('tok/s')
+  await step('t2', 4, 1500)
+  await done('t2', 1500)
+  const short = await line(1500)
+  expect(short).toContain('/copy')
+  expect(short).not.toContain('tok/s')
+  expect(await line(69_000)).toContain('100 tok/s')
 })

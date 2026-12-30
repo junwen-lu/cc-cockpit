@@ -22,6 +22,7 @@ import {
   record,
   SEP,
   snapshot,
+  speedColor,
   usdColor,
   usdText,
   shownName,
@@ -127,23 +128,18 @@ async function refresh($: EngineInterface, mode: Mode): Promise<void> {
   await take($, await $.session.usage(), mode)
 }
 
-// Output tokens and request time of the turn under way, for its speed.
-let speed: { turnId: string; tokens: number; ms: number } | undefined
+// Output tokens and request time of the latest turn, for its speed; `at` is its first request.
+let speed: { turnId: string; at: number; tokens: number; ms: number } | undefined
 // Under this many tokens the wait for the first one is most of the time.
 const SPEED_MIN_TOKENS = 100
 
 /**
- * Tokens a second over the turn's requests so far; undefined while too few to
- * say. Timed over the whole request, not from the first chunk: a response can
+ * Tokens a second over the turn's requests; undefined while too few to say.
+ * Timed over the whole request, not from the first chunk: a response can
  * arrive buffered, all its chunks in the last few milliseconds.
  */
-function addSpeed(turnId: string, tokens: number, ms: number): number | undefined {
-  if (tokens <= 0 || ms <= 0) return undefined
-  if (speed?.turnId !== turnId) speed = { turnId, tokens: 0, ms: 0 }
-  speed.tokens += tokens
-  speed.ms += ms
-  return speed.tokens >= SPEED_MIN_TOKENS ? Math.round((speed.tokens / speed.ms) * 1000) : undefined
-}
+const tpsOf = (x: typeof speed): number | undefined =>
+  x && x.tokens >= SPEED_MIN_TOKENS && x.ms > 0 ? Math.round((x.tokens / x.ms) * 1000) : undefined
 
 const LEVELS = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
 const level = (v: unknown): string | undefined => (typeof v === 'string' && LEVELS.has(v) ? v : undefined)
@@ -288,7 +284,9 @@ async function turnNow($: EngineInterface, durationMs: number): Promise<Ended | 
   const answer = [...rows].reverse().find(m => m.role === 'assistant' && m.text.trim() !== '')?.text ?? ''
   const u = await $.session.usage()
   const usd = turnStart.usd !== undefined && u.cost?.usd !== undefined ? u.cost.usd - turnStart.usd : undefined
-  return { durationMs, usd, answer }
+  // A turn that sent no request leaves the turn before's figures here.
+  const tps = speed && speed.at >= turnStart.at ? tpsOf(speed) : undefined
+  return { durationMs, usd, tps, answer }
 }
 
 export const register: Register = (on, options) => {
@@ -387,8 +385,12 @@ export const register: Register = (on, options) => {
     const sentAt = await $.clock.now()
     const result = yield* next(e)
     const took = (await $.clock.now()) - sentAt
-    const tps = addSpeed(e.turnId, result.usage?.output_tokens ?? 0, took)
-    if (tps !== undefined) await update($, activity, a => (a.tps === tps ? a : { ...a, tps })).catch(() => undefined)
+    const tokens = result.usage?.output_tokens ?? 0
+    if (tokens > 0 && took > 0) {
+      if (speed?.turnId !== e.turnId) speed = { turnId: e.turnId, at: sentAt, tokens: 0, ms: 0 }
+      speed.tokens += tokens
+      speed.ms += took
+    }
     return result
   })
 
@@ -431,7 +433,8 @@ export const register: Register = (on, options) => {
     const u = await $.session.usage({ breakdown: 'summary' })
     // Before anything slow: the turn's end line may be drawing now.
     const spent = turnStart?.usd !== undefined && u.cost?.usd !== undefined ? u.cost.usd - turnStart.usd : undefined
-    await update($, ended, list => [...list, { durationMs: e.durationMs, usd: spent, answer: e.answer }].slice(-ENDED_KEEP))
+    const tps = speed?.turnId === e.turnId ? tpsOf(speed) : undefined
+    await update($, ended, list => [...list, { durationMs: e.durationMs, usd: spent, tps, answer: e.answer }].slice(-ENDED_KEEP))
     const b = u.context.breakdown
     await update($, activity, a => ({
       ...a,
@@ -545,7 +548,9 @@ export const register: Register = (on, options) => {
         <Box flexDirection="row" paddingLeft={2}>
           {usd !== undefined && <Text dimColor>{t.turnCost}</Text>}
           {usd !== undefined && <Text color={usdColor(usd)}>{usdText(usd)}</Text>}
-          {usd !== undefined && answer && <Text>{'     '}</Text>}
+          {usd !== undefined && turn.tps !== undefined && <Text dimColor>{SEP}</Text>}
+          {turn.tps !== undefined && <Text color={speedColor(turn.tps)}>{turn.tps} tok/s</Text>}
+          {(usd !== undefined || turn.tps !== undefined) && answer && <Text>{'     '}</Text>}
           {answer && isClickable && (
             <Button
               key={`copy:${turn.durationMs}`}

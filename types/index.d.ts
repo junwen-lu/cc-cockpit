@@ -31,8 +31,6 @@ export type Activity = {
   model?: string
   /** The effort the main thread's last request carried; absent on a model without effort. */
   effort?: string
-  /** Output tokens a second over the latest turn's requests, waiting for the first token included. */
-  tps?: number
   /** Whether ultracode is on for the session (xhigh effort plus dynamic workflows). */
   ultracode?: boolean
   /** Input tokens summed over every response, subagents' included. */
@@ -65,8 +63,11 @@ export type Turn = {
   tokens?: { input: number; output: number; cacheRead: number; cacheWrite: number }
 }
 
-/** A main-loop turn that ended, for its end line: what it cost and its answer. */
-export type Ended = { durationMs: number; usd?: number; answer: string }
+/**
+ * A main-loop turn that ended, for its end line: what it cost, its output tokens
+ * a second (the wait for the first token included) and its answer.
+ */
+export type Ended = { durationMs: number; usd?: number; tps?: number; answer: string }
 
 declare module 'claude-code' {
   interface PluginState {

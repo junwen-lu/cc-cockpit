@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { bar, cacheText, modelSegs, crossings, DEFAULTS, details, duration, gauges, hitRate, layout, layoutText, nextView, readConfig, snapshot, tokens, type Config, type Usage } from './format'
+import { bar, cacheText, modelSegs, speedColor, crossings, DEFAULTS, details, duration, gauges, hitRate, layout, layoutText, nextView, readConfig, snapshot, tokens, type Config, type Usage } from './format'
 
 const NOW = Date.parse('2026-12-30T10:00:00Z')
 
@@ -104,6 +104,7 @@ test('layout: context, limits and the rest, a line each, in Chinese and English'
   expect(modelSegs('Opus 5.5', 'high')).toEqual([{ text: 'Opus 5.5', color: 'claude' }, { text: ' (High)', dim: true }])
   expect(modelSegs('Fable 5.2', 'xhigh')).toEqual([{ text: 'Fable 5.2', color: 'merged' }, { text: ' (XHigh)', color: 'warning' }])
   expect(modelSegs('Opus 5.5', 'xhigh', true)).toEqual([{ text: 'Opus 5.5', color: 'claude' }, { text: ' (UltraCode)', color: 'warning' }])
+  expect([98, 50, 49, 20, 19].map(speedColor)).toEqual(['success', 'success', 'warning', 'warning', 'error'])
   // An id without a label reads, and is coloured, like the others.
   expect(modelSegs('claude-opus-5-6', 'medium')).toEqual([{ text: 'Opus 5.6', color: 'claude' }, { text: ' (Medium)', dim: true }])
   expect(modelSegs('claude-sonnet-5[1m]', undefined)).toEqual([{ text: 'Sonnet 5', color: 'suggestion' }])
