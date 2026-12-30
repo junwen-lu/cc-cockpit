@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.10 — 2026-12-30
+
+- A turn with a single reply shows its speed on the end line only, not twice.
+- The end line says `avg` before the speed of a turn of several requests: all its output tokens
+  over all its requests' time, those that only call tools included.
+
 ## 0.12.9 — 2026-12-30
 
 - Each reply in a turn has its output speed on the line under it, that of the request that wrote

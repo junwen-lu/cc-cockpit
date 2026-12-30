@@ -55,14 +55,16 @@ Under each turn's end line, what the turn cost, its output speed and a copy butt
 
 ```
 ✻ Baked for 1m 8s
-  cost: $0.42 · 98 tok/s     ⧉
+  cost: $0.42 · avg 98 tok/s     ⧉
 ```
 
 - **Speed**: the turn's output tokens over its requests' time, the wait for the first token
-  included, tools and subagents not; green from 50, yellow from 20, red below. Grey when
+  included, tools and subagents not (`avg` when it made several requests, those that only call
+  tools count too); green from 50, yellow from 20, red below. Grey when
   the turn wrote under 100 tokens: the wait is then most of the time, and the figure says little.
 - **Each reply** in a turn has its own speed on the line under it, that of the request that wrote
-  it. Requests that only call tools have no text to put it under. Turn it off with `replySpeed`.
+  it. Requests that only call tools have no text to put it under, and a turn with a
+  single reply shows its speed on the end line only. Turn it off with `replySpeed`.
 - **Copy**: in the fullscreen terminal, click **⧉** to put that turn's answer on the
   clipboard; it turns into `✓ copied`. On the main screen clicks do not reach it, so the line
   reads `⧉ /copy`: Claude Code's own `/copy` copies the latest answer.

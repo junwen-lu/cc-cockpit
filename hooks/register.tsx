@@ -131,8 +131,9 @@ async function refresh($: EngineInterface, mode: Mode): Promise<void> {
   await take($, await $.session.usage(), mode)
 }
 
-// Output tokens and request time of the latest turn, for its speed; `at` is its first request.
-let speed: { turnId: string; at: number; tokens: number; ms: number } | undefined
+// Output tokens and request time of the latest turn, for its speed; `at` is its first
+// request, `replies` how many of its `requests` wrote text.
+let speed: { turnId: string; at: number; tokens: number; ms: number; requests: number; replies: number } | undefined
 // Under this many tokens the wait for the first one is most of the time.
 const SPEED_MIN_TOKENS = 100
 
@@ -144,6 +145,9 @@ const speedOf = (x: { tokens: number; ms: number } | undefined): Speed | undefin
   x && x.tokens > 0 && x.ms > 0
     ? { tps: Math.max(1, Math.round((x.tokens / x.ms) * 1000)), isShort: x.tokens < SPEED_MIN_TOKENS }
     : undefined
+
+/** The turn's speed for its end line: all its output tokens over all its request time. */
+const turnSpeed = (x: NonNullable<typeof speed>): Partial<Ended> => ({ ...speedOf(x), isAverage: x.requests > 1 })
 
 // Replies by message id: when each was first drawn, and how its text ends.
 const drawnReplies = new Map<string, { at: number; tail: string }>()
@@ -313,7 +317,7 @@ async function turnNow($: EngineInterface, durationMs: number): Promise<Ended | 
   const u = await $.session.usage()
   const usd = turnStart.usd !== undefined && u.cost?.usd !== undefined ? u.cost.usd - turnStart.usd : undefined
   // A turn that sent no request leaves the turn before's figures here.
-  return { durationMs, usd, answer, ...(speed && speed.at >= turnStart.at ? speedOf(speed) : undefined) }
+  return { durationMs, usd, answer, ...(speed && speed.at >= turnStart.at ? turnSpeed(speed) : undefined) }
 }
 
 export const register: Register = (on, options) => {
@@ -421,10 +425,14 @@ export const register: Register = (on, options) => {
     const took = (await $.clock.now()) - sentAt
     const tokens = result.usage?.output_tokens ?? 0
     if (tokens > 0 && took > 0) {
-      if (speed?.turnId !== e.turnId) speed = { turnId: e.turnId, at: sentAt, tokens: 0, ms: 0 }
+      if (speed?.turnId !== e.turnId) speed = { turnId: e.turnId, at: sentAt, tokens: 0, ms: 0, requests: 0, replies: 0 }
       speed.tokens += tokens
       speed.ms += took
-      const own = speedOf({ tokens, ms: took })
+      speed.requests++
+      if (result.answer.trim()) speed.replies++
+      // A turn's only reply: the end line right under it has the speed already.
+      const isOnly = result.toolUses.length === 0 && speed.replies <= 1 && cfg.turnFooter
+      const own = isOnly ? undefined : speedOf({ tokens, ms: took })
       if (own) await claimSpeed($, result.answer, sentAt, own).catch(() => undefined)
     }
     return result
@@ -469,7 +477,7 @@ export const register: Register = (on, options) => {
     const u = await $.session.usage({ breakdown: 'summary' })
     // Before anything slow: the turn's end line may be drawing now.
     const spent = turnStart?.usd !== undefined && u.cost?.usd !== undefined ? u.cost.usd - turnStart.usd : undefined
-    const ran = speed?.turnId === e.turnId ? speedOf(speed) : undefined
+    const ran = speed?.turnId === e.turnId ? turnSpeed(speed) : undefined
     await update($, ended, list => [...list, { durationMs: e.durationMs, usd: spent, answer: e.answer, ...ran }].slice(-ENDED_KEEP))
     const b = u.context.breakdown
     await update($, activity, a => ({
@@ -586,6 +594,7 @@ export const register: Register = (on, options) => {
           {usd !== undefined && <Text dimColor>{t.turnCost}</Text>}
           {usd !== undefined && <Text color={usdColor(usd)}>{usdText(usd)}</Text>}
           {usd !== undefined && ran && <Text dimColor>{SEP}</Text>}
+          {ran && turn.isAverage && <Text dimColor>{t.average}</Text>}
           {ran && (ran.color ? <Text color={ran.color}>{ran.text}</Text> : <Text dimColor>{ran.text}</Text>)}
           {(usd !== undefined || ran) && answer && <Text>{'     '}</Text>}
           {answer && isClickable && (

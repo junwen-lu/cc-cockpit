@@ -69,8 +69,11 @@ export type Turn = {
  */
 export type Speed = { tps: number; isShort?: boolean }
 
-/** A main-loop turn that ended, for its end line: what it cost, its speed and its answer. */
-export type Ended = { durationMs: number; usd?: number; answer: string } & Partial<Speed>
+/**
+ * A main-loop turn that ended, for its end line: what it cost, its speed (`isAverage`
+ * when over several requests) and its answer.
+ */
+export type Ended = { durationMs: number; usd?: number; answer: string; isAverage?: boolean } & Partial<Speed>
 
 declare module 'claude-code' {
   interface PluginState {

@@ -232,7 +232,7 @@ test("a turn's end line shows its output speed: tokens over request time, tools 
   // Drawn before the turn is recorded, then after.
   expect(await line(now - NOW)).toContain('100 tok/s')
   await done('t1', 69_000)
-  expect(await line(69_000)).toContain('100 tok/s')
+  expect(await line(69_000)).toContain('avg 100 tok/s')
 
   // Too few tokens to judge by: its own speed, in grey; the line before keeps its own.
   now += 60_000
@@ -245,24 +245,27 @@ test("a turn's end line shows its output speed: tokens over request time, tools 
   expect(short).toContain('/copy')
   expect(short).toContain('3 tok/s')
   expect(short).not.toContain('error')
+  expect(short).not.toContain('avg') // one request is no average
   expect(await line(69_000)).toContain('100 tok/s')
 })
 
-test('each reply shows the speed of the request that wrote it', async ($, on) => {
+/** Runs requests and draws replies, on a clock of the test's own. */
+function replyKit($: Parameters<Parameters<typeof test>[1]>[0], on: Parameters<Parameters<typeof test>[1]>[1]) {
   let now = NOW
   let during: (() => Promise<unknown>) | undefined
   let reply = { answer: '', tokens: 0, ms: 0 }
+  const turn = { id: 't1', callsTool: true }
   on('clock.now', () => ({ value: now }))
   on('clock.after', () => ({ value: undefined }))
   on('turn.step', async function* (_, e) {
     now += reply.ms
     await during?.()
-    return { turnId: e.turnId, index: e.index, answer: reply.answer, toolUses: [], stopReason: 'end_turn', usage: { output_tokens: reply.tokens } } as never
+    return { turnId: e.turnId, index: e.index, answer: reply.answer, toolUses: turn.callsTool ? [{ id: 'u', name: 'Bash', input: {} }] : [], stopReason: 'end_turn', usage: { output_tokens: reply.tokens } } as never
   })
   const step = async (answer: string, tokens: number, ms: number, draw?: () => Promise<unknown>, agentId?: string) => {
     reply = { answer, tokens, ms }
     during = draw
-    const it = $.turn.step({ turnId: 't1', index: 0, model: 'claude-opus-5-6', messageCount: 1, agentId } as never)
+    const it = $.turn.step({ turnId: turn.id, index: 0, model: 'claude-opus-5-6', messageCount: 1, agentId } as never)
     for await (const _ of it as AsyncIterable<unknown>) void _
     now += 1000
   }
@@ -272,23 +275,22 @@ test('each reply shows the speed of the request that wrote it', async ($, on) =>
     await ui.unmount()
     return box ? JSON.stringify(box) : ''
   }
+  return { turn, step, draw, pass: (ms: number) => void (now += ms) }
+}
 
-  // A message from before: the same text later is not its.
-  expect(await draw('old', 'ok')).not.toContain('tok/s')
-  now += 1000
-
+test('each reply shows the speed of the request that wrote it', async ($, on) => {
+  const { turn, step, draw } = replyKit($, on)
   // Drawn before its request ends, as in a session.
   await step('First, the date.', 200, 2000, () => draw('m1', 'First, the date.'))
   await step('ok', 4, 1500, () => draw('m2', 'ok'))
-  // Drawn after it.
+  // Drawn after it; the turn's last reply, not its only one.
+  turn.callsTool = false
   await step('Done.\n', 300, 10_000)
   const m3 = await draw('m3', 'Done.')
   expect(m3).toContain('30 tok/s')
   expect(m3).toContain('warning')
   await step('', 50, 1000) // a request that only calls a tool
   expect(await draw('m3', 'Done.')).toContain('30 tok/s')
-  // A subagent's request is no reply here.
-  await step('Agent text', 500, 1000, () => draw('m4', 'Agent text'), 'a1')
 
   const m1 = await draw('m1', 'First, the date.')
   expect(m1).toContain('100 tok/s')
@@ -296,6 +298,29 @@ test('each reply shows the speed of the request that wrote it', async ($, on) =>
   const m2 = await draw('m2', 'ok')
   expect(m2).toContain('3 tok/s')
   expect(m2).toContain('dimColor')
+})
+
+test("a turn's only reply leaves its speed to the end line", async ($, on) => {
+  const { turn, step, draw } = replyKit($, on)
+  turn.id = 't2'
+  turn.callsTool = false
+  await step('Hello.', 300, 3000, () => draw('m5', 'Hello.'))
+  expect(await draw('m5', 'Hello.')).not.toContain('tok/s')
+  turn.id = 't3'
+  turn.callsTool = true
+  await step('', 50, 1000)
+  turn.callsTool = false
+  await step('Hi.', 300, 3000)
+  expect(await draw('m6', 'Hi.')).not.toContain('tok/s')
+})
+
+test("an earlier message with the same text, or a subagent's, takes no speed", async ($, on) => {
+  const { step, draw, pass } = replyKit($, on)
+  await draw('old', 'ok')
+  pass(1000)
+  await step('ok', 4, 1500)
   expect(await draw('old', 'ok')).not.toContain('tok/s')
+  expect(await draw('new', 'ok')).toContain('3 tok/s')
+  await step('Agent text', 500, 1000, undefined, 'a1')
   expect(await draw('m4', 'Agent text')).not.toContain('tok/s')
 })
