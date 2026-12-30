@@ -1,0 +1,191 @@
+import { expect, test } from 'claude-code/testing'
+
+import { bar, cacheText, crossings, DEFAULTS, details, duration, gauges, hitRate, layout, layoutText, nextView, readConfig, snapshot, tokens, type Config, type Usage } from './format'
+
+const NOW = Date.parse('2026-12-30T10:00:00Z')
+
+const sub: Usage = {
+  context: { window: 200_000, tokens: 84_000, percent: 42 },
+  rateLimits: [
+    { kind: 'five_hour', percentUsed: 83, resetsAt: '2026-12-30T12:05:00Z' },
+    { kind: 'seven_day', percentUsed: 61, resetsAt: '2027-01-02T14:00:00Z' },
+  ],
+  cost: { usd: 3.2 },
+  promptCache: { isWarm: true, ttl: '1h', expiresAt: NOW + 47 * 60_000 },
+}
+
+test('gauges carry levels and reset countdowns', async () => {
+  const s = snapshot(sub, NOW, NOW - 42 * 60_000)
+  expect(gauges(s, DEFAULTS)).toEqual([
+    { label: 'ctx', percent: 42, level: 'ok' },
+    { label: '5h', percent: 83, level: 'warn', note: '↻2h05m' },
+    { label: '7d', percent: 61, level: 'ok', note: '↻3d4h' },
+  ])
+  expect(cacheText(s)).toBe('● 47m')
+})
+
+test('bars and durations', async () => {
+  expect(bar(42, 8)).toEqual({ filled: '███', empty: '█████' })
+  expect(bar(42, 8, 'dots')).toEqual({ filled: '●●●', empty: '○○○○○' })
+  expect(bar(120, 4)).toEqual({ filled: '████', empty: '' })
+  expect(duration(45_000)).toBe('45s')
+  expect(duration(12 * 60_000)).toBe('12m')
+  expect(duration(-1)).toBeUndefined()
+})
+
+test('config: user values, clamped, defaults filled in', async () => {
+  const c = readConfig({ limitWarn: 70, barWidth: 99, showCost: 'bogus' })
+  expect(c.limitWarn).toBe(70)
+  expect(c.barWidth).toBe(40)
+  expect(c.showCost).toBe('auto')
+  expect(c.limitCritical).toBe(95)
+})
+
+test('crossings follow configured thresholds', async () => {
+  const s = snapshot(sub, NOW, NOW - 42 * 60_000)
+  expect(crossings(s, DEFAULTS).map(c => c.text)).toEqual(['Claude 5-hour limit at 83%, resets in 2h05m'])
+  expect(crossings(s, { ...DEFAULTS, limitWarn: 90 })).toEqual([])
+})
+
+test('details lists context categories, limits, cache and cost', async () => {
+  const s = snapshot(sub, NOW, NOW - 42 * 60_000)
+  const text = details(s, DEFAULTS, [{ name: 'Messages', tokens: 60_000 }, { name: 'Empty', tokens: 0 }], ['ttl_expired_5m'])
+  expect(text).toContain('42%, 84k / 200k tokens used')
+  expect(text).toContain('  - Messages: 60k')
+  expect(text).not.toContain('Empty')
+  expect(text).toContain('**5-hour**: 83% used')
+  expect(text).toContain('warm, expires in 47m (TTL 1h); last miss: ttl_expired_5m')
+  expect(text).toContain('not billed')
+})
+
+test('layout: context, limits and the rest, a line each, in Chinese and English', async () => {
+  const s = snapshot(sub, NOW, NOW - 33 * 60_000)
+  const act = {
+    turns: 2,
+    tools: 9,
+    agents: 0,
+    model: 'Opus 5.5',
+    compactAt: 320_000,
+    input: { fresh: 10_000, cacheRead: 180_000, cacheWrite: 10_000 },
+  }
+  const turn = {
+    durationMs: 144_000,
+    tools: 7,
+    ctxDelta: 19_000,
+    limits: [],
+    tokens: { input: 1200, output: 1800, cacheRead: 60_000, cacheWrite: 900 },
+  }
+  const zh: Config = { ...DEFAULTS, lang: 'zh' }
+  expect(layoutText(layout(s, zh, null, act, turn))).toEqual([
+    '上下文 ▰▰▱▱▱ 42% · 已用 84k / 200k · 距自动压缩 236k · 上一轮 +19k · Opus 5.5',
+    '5小时额度 ▰▰▰▰▱ 83% 2小时5分后重置   本周额度 ▰▰▰▱▱ 61%',
+    '会话 33分钟 · 2轮对话 · 缓存命中 90% · 上一轮 2分24秒',
+  ])
+  expect(layoutText(layout(s, DEFAULTS, null, act, turn))).toEqual([
+    'Context ▰▰▱▱▱ 42% · 84k / 200k used · 236k to auto-compact · last turn +19k · Opus 5.5',
+    '5-hour ▰▰▰▰▱ 83% resets in 2h05m   Weekly ▰▰▰▱▱ 61%',
+    'Session 33m · 2 turns · cache hits 90% · last turn 2m24s',
+  ])
+  // Narrow terminals drop the bars; the summary can be turned off.
+  const narrow = layout(s, { ...zh, showSession: false, showLastTurn: false }, null, act, turn, 50)
+  expect(layoutText(narrow)).toEqual(['上下文 ▰▰▱▱▱ 42% · 已用 84k / 200k', '5小时 83% 2小时5分后重置   本周 61%'])
+  // The quick views.
+  expect(layoutText(layout(s, DEFAULTS, null, act, turn, 200, 'limits'))).toEqual([
+    '5-hour ▰▰▰▰▱ 83% resets in 2h05m   Weekly ▰▰▰▱▱ 61%',
+  ])
+  expect(layoutText(layout(s, DEFAULTS, null, act, turn, 200, 'off'))).toEqual([])
+  expect(tokens(950)).toBe('950')
+  expect(tokens(1_250_000)).toBe('1.3M')
+})
+
+test('context follows the compaction window, as /context does', async () => {
+  const u: Usage = { context: { window: 1_000_000, tokens: 286_000, percent: 29 }, rateLimits: [] }
+  const s = snapshot(u, NOW, NOW, 400_000)
+  expect(s.ctx).toBe(72)
+  expect(s.ctxWindow).toBe(400_000)
+  // No compaction window, or one no smaller than the model's: the engine's figures stand.
+  expect(snapshot(u, NOW, NOW).ctx).toBe(29)
+  expect(snapshot(u, NOW, NOW, 2_000_000).ctxWindow).toBe(1_000_000)
+  const zh: Config = { ...DEFAULTS, lang: 'zh' }
+  expect(layoutText(layout(s, zh, null, null, null))[0]).toBe('上下文 ▰▰▰▰▱ 72% · 已用 286k / 400k')
+})
+
+test('view cycling and naming', async () => {
+  expect(nextView('full', '')).toBe('limits')
+  expect(nextView('limits', ' ')).toBe('off')
+  expect(nextView('off', '')).toBe('full')
+  expect(nextView('full', 'OFF')).toBe('off')
+  expect(nextView('full', 'tiny')).toBeUndefined()
+  expect(hitRate({ fresh: 0, cacheRead: 0, cacheWrite: 0 })).toBeUndefined()
+})
+
+test('/gauge-view switches and remembers the view', async ($, on) => {
+  on('clock.now', () => ({ value: NOW }))
+  on('clock.after', () => ({ value: undefined }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  on('command.run', () => ({ text: '' }))
+  const stored: Record<string, unknown> = {}
+  on('store.set', (_, e) => {
+    stored[e.key] = e.value
+    return { value: { isSet: true, version: 1 } }
+  })
+  await $.session.measure({ ...sub, changed: ['context', 'rateLimits'] })
+
+  const ran = await $.command.run({
+    command: 'gauge-view',
+    args: '',
+    origin: { kind: 'composer' },
+    presentation: { isFullscreen: false, columns: 120 },
+  })
+  expect(ran.text).toBe('Usage gauge: limits line only.')
+  expect(stored.view).toBe('limits')
+
+  const ui = await $.ui.mount({
+    plugin: 'usage-gauge',
+    surface: 'terminal',
+    component: 'PromptHint',
+    props: { isDraft: false, isWorking: false, hint: '⏵⏵ bypass permissions on' },
+  })
+  const drawn = JSON.stringify(await ui.find({ type: 'Box' }))
+  expect(drawn).toContain('83%')
+  expect(drawn).not.toContain('Session')
+  expect(drawn).not.toContain('Context')
+  await ui.unmount()
+})
+
+for (const surface of ['terminal', 'desktop'] as const) {
+  test(`gauges draw under the hint line (${surface})`, async ($, on) => {
+    on('clock.now', () => ({ value: NOW }))
+    on('ui.toast', () => ({ value: undefined }))
+    on('clock.after', () => ({ value: undefined }))
+    on('session.measure', (_, e) => ({ changed: e.changed }))
+    await $.session.measure({ ...sub, changed: ['context', 'rateLimits'] })
+
+    const ui = await $.ui.mount({
+      plugin: 'usage-gauge',
+      surface,
+      component: 'PromptHint',
+      props: { isDraft: false, isWorking: false, hint: '⏵⏵ bypass permissions on' },
+    })
+    const text = JSON.stringify(await ui.find({ type: 'Box' }))
+    expect(text).toContain('42%')
+    expect(text).toContain('83%')
+    expect(text).toContain('resets in 2h05m')
+    await ui.unmount()
+  })
+}
+
+test('measure toasts a crossing once', async ($, on) => {
+  const toasts: string[] = []
+  on('clock.now', () => ({ value: NOW }))
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+    return { value: undefined }
+  })
+  on('clock.after', () => ({ value: undefined }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  await $.session.measure({ ...sub, changed: ['rateLimits'] })
+  await $.session.measure({ ...sub, changed: ['rateLimits'] })
+  expect(toasts).toEqual(['Claude 5-hour limit at 83%, resets in 2h05m'])
+})

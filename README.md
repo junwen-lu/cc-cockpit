@@ -1,0 +1,118 @@
+# usage-gauge
+
+A Claude Code mod that keeps Claude's usage in view in three lines under the prompt's hint line:
+the context window, your limits, and the rest.
+
+```
+⏵⏵ bypass permissions on
+Context ▰▰▰▰▱ 72% · 286k / 400k used · 81k to auto-compact · compacted 1× · Opus 5.5
+5-hour ▱▱▱▱▱ 5%   Weekly ▰▰▰▰▱ 72%   Fable weekly ▰▰▰▰▱ 89.5% runs out in ~17h · resets in 1d
+Session 33m · 2 turns · cache hits 99% · last turn 2m24s
+```
+
+In Chinese (`language` follows Claude Code's own language setting):
+
+```
+上下文 ▰▰▰▰▱ 72% · 已用 286k / 400k · 距自动压缩 81k · 已压缩1次 · Opus 5.5
+5小时额度 ▱▱▱▱▱ 5%   本周额度 ▰▰▰▰▱ 72%   Fable本周 ▰▰▰▰▱ 89.5% 约17小时后用完 · 1天后重置
+会话 33分钟 · 2轮对话 · 缓存命中 99% · 上一轮 2分24秒
+```
+
+- **Context line**: how full the window is (measured as `/context` does: against your
+  `autoCompactWindow` when it is smaller than the model's window), tokens used, how far until auto-compaction, what the
+  last turn added, how many times this session has compacted (yellow from 3: early details may
+  be lost), and the model.
+- **Limits line**: your subscription's 5-hour and weekly windows, and per-model weekly limits such
+  as **Fable** when your subscription has them. A limit shows when it resets only once it needs
+  attention (yellow at 80%, red at 95%), or when at its pace it will **run out before it resets**:
+  the pace of the last two hours when there is one, else the window's average so far.
+- **Last line** (dim): session age, turns, running background tasks, prompt-cache hit rate (or
+  "cache expired"), the estimated cost when billed per token, and how long the last turn took.
+
+Everything is grey except the bars, and a figure only turns colour when it needs attention.
+`/gauge` has the rest: context by category, auto-compaction distance, the model, tool calls,
+per-turn tokens, reset times, the cache's last miss cause and the cost.
+
+Gauges are green, turn yellow at the warning threshold and red at the critical one.
+
+Each line fits the terminal's width and never wraps. In a narrow window the least important parts
+go first: on the context line the model, the last turn, then the compaction details; on the
+limits line the names shorten (`5h`, `Week`, `Fable`), then reset times give way to run-out
+forecasts, then the bars go; on the last line the last turn and the turn count.
+
+When a limit that reached its critical level resets, a system notification tells you, so you
+need not watch the terminal while you wait.
+
+Warnings (toasts) appear once each when a rate-limit window passes the warning and critical
+thresholds, when the context window passes its threshold (with a hint to `/compact`), and
+shortly before an idle session's prompt cache expires.
+
+Type **`/gauge-view`** to switch views: with no argument it cycles **full** → **limits**
+(the limits line alone) → **off**; or name one, `/gauge-view limits`. The choice is kept across
+sessions. It works while Claude is still answering.
+
+Type **`/gauge`** for the details: context tokens by category, each window's reset time,
+the prompt cache's TTL, last miss cause and session hit rate, and the cost estimate.
+
+## Where the figures come from
+
+Context, the 5-hour and 7-day windows, the cache and the cost come from Claude Code itself
+(`$.session.usage()` and the `session.measure` event).
+
+Per-model weekly limits such as Fable are not exposed to mods, so the gauge reads them from
+the same endpoint Claude Code's `/usage` uses (`api.anthropic.com/api/oauth/usage`). To do
+that it reads your Claude Code login token on your machine (the macOS keychain item
+`Claude Code-credentials`, or `~/.claude/.credentials.json`) and sends it only to
+`api.anthropic.com`, at most once a minute after a turn and every 5 minutes otherwise. The
+endpoint is undocumented and may change; if it fails, the per-model gauges simply stay
+hidden. Turn it off with the `modelLimits` setting.
+
+## Settings
+
+Set these in `/config` (or when installing):
+
+| Setting | Default | |
+| --- | --- | --- |
+| `limitWarn` | 80 | rate-limit warning, % |
+| `limitCritical` | 95 | rate-limit critical, % |
+| `contextWarn` | 85 | context warning, % |
+| `modelLimits` | true | show per-model weekly limits (reads your local login token, see above) |
+| `cacheWarnSeconds` | 60 | warn this long before the cache expires; 0 = off |
+| `toasts` | true | show warnings |
+| `resetNotify` | true | system notification when a limit at its critical level resets |
+| `showCost` | auto | `auto` (only per-token billing), `always`, `never` |
+| `barWidth` | 5 | cells per gauge; 0 = percentages only |
+| `barStyle` | shade | `shade` ▰▱, `block` █, `line` ━, `dots` ●○ |
+| `language` | auto | `auto` (Claude Code's language, then the locale), `zh`, `en` |
+| `refreshSeconds` | 30 | countdown refresh between turns |
+| `showSession` | true | session details on the last line |
+| `showLastTurn` | true | what the last turn added and took |
+
+## Install
+
+At the prompt of a Claude Code terminal session:
+
+```
+/plugin install usage-gauge --marketplace junwen-lu/usage-gauge
+```
+
+Answer `y` to add the marketplace, then pick a scope (user is first). From a shell:
+
+```
+claude plugin install usage-gauge --marketplace junwen-lu/usage-gauge
+```
+
+In the desktop app: click + next to the prompt box, then Plugins, Add marketplace with
+`junwen-lu/usage-gauge`, then Add plugin.
+
+## Develop
+
+```
+claude --plugin-dir ./
+claude plugin validate .
+claude plugin test .
+```
+
+## License
+
+MIT

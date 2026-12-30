@@ -1,0 +1,120 @@
+{
+  "name": "usage-gauge",
+  "version": "0.10.1",
+  "license": "MIT",
+  "description": "Colored usage rows under the prompt: context window, 5-hour, 7-day and per-model (Fable) limits, session activity, prompt cache lifetime and hit rate, and what the last turn cost; warnings near the limits, /gauge for details and /gauge-view to switch views.",
+  "author": {
+    "name": "junwen-lu",
+    "url": "https://github.com/junwen-lu"
+  },
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "limitWarn": {
+      "type": "number",
+      "title": "Rate-limit warning (%)",
+      "description": "A rate-limit gauge turns yellow and warns once at this percentage.",
+      "default": 80
+    },
+    "limitCritical": {
+      "type": "number",
+      "title": "Rate-limit critical (%)",
+      "description": "A rate-limit gauge turns red and warns again at this percentage.",
+      "default": 95
+    },
+    "contextWarn": {
+      "type": "number",
+      "title": "Context warning (%)",
+      "description": "The context gauge turns yellow and suggests /compact at this percentage.",
+      "default": 85
+    },
+    "modelLimits": {
+      "type": "boolean",
+      "title": "Per-model limits",
+      "description": "Show per-model weekly limits (such as Fable) when your subscription has them. Reads your local Claude login token and sends it only to api.anthropic.com.",
+      "default": true
+    },
+    "cacheWarnSeconds": {
+      "type": "number",
+      "title": "Cache expiry warning (seconds)",
+      "description": "Warn this many seconds before an idle session's prompt cache expires; 0 turns it off.",
+      "default": 60
+    },
+    "resetNotify": {
+      "type": "boolean",
+      "title": "Reset reminder",
+      "description": "Send a system notification when a limit that reached its critical level resets.",
+      "default": true
+    },
+    "toasts": {
+      "type": "boolean",
+      "title": "Warnings",
+      "description": "Show toast warnings near the limits and before the cache expires.",
+      "default": true
+    },
+    "showCost": {
+      "type": "string",
+      "title": "Show cost",
+      "description": "auto: only when billed per token (no subscription limits); always; never.",
+      "options": [
+        "auto",
+        "always",
+        "never"
+      ],
+      "default": "auto"
+    },
+    "barWidth": {
+      "type": "number",
+      "title": "Gauge width (cells)",
+      "description": "Cells in each gauge; 0 shows percentages only.",
+      "default": 5
+    },
+    "barStyle": {
+      "type": "string",
+      "title": "Gauge style",
+      "description": "block █, line ━, dots ●○ or shade ▰▱; the unused part draws grey.",
+      "options": [
+        "block",
+        "line",
+        "dots",
+        "shade"
+      ],
+      "default": "shade"
+    },
+    "refreshSeconds": {
+      "type": "number",
+      "title": "Refresh interval (seconds)",
+      "description": "How often countdowns refresh between turns.",
+      "default": 30
+    },
+    "showSession": {
+      "type": "boolean",
+      "title": "Session summary",
+      "description": "Show session age, turns, running tasks, cache and cost on the last line.",
+      "default": true
+    },
+    "showLastTurn": {
+      "type": "boolean",
+      "title": "Last turn summary",
+      "description": "Show what the last turn added to the context and how long it took.",
+      "default": true
+    },
+    "language": {
+      "type": "string",
+      "title": "Language",
+      "description": "auto follows Claude Code's language setting, then the system locale; or zh / en.",
+      "options": [
+        "auto",
+        "zh",
+        "en"
+      ],
+      "default": "auto"
+    }
+  },
+  "network": {
+    "hosts": [
+      "api.anthropic.com"
+    ]
+  },
+  "homepage": "https://github.com/junwen-lu/usage-gauge",
+  "repository": "https://github.com/junwen-lu/usage-gauge"
+}

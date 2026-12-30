@@ -1,0 +1,425 @@
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface, Register, SessionUsage, Timer } from 'claude-code'
+
+import type { Snapshot, Turn, View } from '../types'
+import { parseAccount, tokenFrom, USAGE_URL } from './account'
+import { pickLang, STRINGS } from './i18n'
+import {
+  allLimits,
+  bar,
+  COLOR,
+  crossings,
+  DEFAULTS,
+  details,
+  GAP,
+  label,
+  layout,
+  layoutText,
+  nameOf,
+  nextView,
+  readConfig,
+  record,
+  SEP,
+  snapshot,
+  shownName,
+  shownNotes,
+  type Fit,
+  type Item,
+  type Part,
+  type Config,
+  type Usage,
+} from './format'
+
+// Bump a tag when its type's fields change: it declines what an older version
+// stored, which outlives a reload.
+const snap = atom({ plugin: 'usage-gauge', key: 'snap' } as const, null, { shape: 'snap-2' })
+const account = atom({ plugin: 'usage-gauge', key: 'account' } as const, null, { shape: 'account-1' })
+const activity = atom(
+  { plugin: 'usage-gauge', key: 'activity' } as const,
+  { turns: 0, tools: 0, agents: 0, input: { fresh: 0, cacheRead: 0, cacheWrite: 0 } },
+  { shape: 'activity-2' },
+)
+const view = atom({ plugin: 'usage-gauge', key: 'view' } as const, 'full' as View)
+const VIEW_KEY = 'view'
+const pace = atom({ plugin: 'usage-gauge', key: 'pace' } as const, {}, { shape: 'pace-1' })
+const lastTurn = atom({ plugin: 'usage-gauge', key: 'turn' } as const, null, { shape: 'turn-1' })
+
+// The usage endpoint is polled at most this often after a turn, and between turns this often.
+const ACCOUNT_MIN_MS = 20_000
+const ACCOUNT_POLL_MS = 5 * 60_000
+const LIVE_AGENT = new Set(['pending', 'running', 'waiting'])
+
+let cfg: Config = DEFAULTS
+// Warnings already shown, by key; seeded at session.start so a reload or a
+// resume does not repeat them.
+const warned = new Set<string>()
+let cacheTimer: Timer | undefined
+let cacheWarnedFor: number | undefined
+let accountAt = 0
+// Reset reminders armed, by limit kind and reset time.
+const armedResets = new Set<string>()
+// The figures when the person's prompt went in, for the last turn's deltas.
+let base: { ctxTokens?: number; usd?: number; tools: number; limits: Map<string, number> } | undefined
+
+// seed: remember warnings without showing them; warn: toast new ones; quiet: neither.
+type Mode = 'seed' | 'warn' | 'quiet'
+
+async function take($: EngineInterface, u: Usage | SessionUsage, mode: Mode): Promise<Snapshot> {
+  const now = await $.clock.now()
+  const startedAt = 'startedAt' in u ? u.startedAt : ((await read($, snap))?.startedAt ?? now)
+  const s = snapshot(u, now, startedAt, (await read($, activity)).window)
+  await update($, snap, () => s)
+  if (mode !== 'quiet') {
+    // Context drops after /compact: let its warnings fire again later.
+    if ((s.ctx ?? 0) < cfg.contextWarn) {
+      for (const key of warned) if (key.startsWith('ctx:')) warned.delete(key)
+    }
+    for (const { key, text } of crossings(s, cfg, await read($, account))) {
+      if (warned.has(key)) continue
+      warned.add(key)
+      if (mode === 'warn' && cfg.toasts) $.ui.toast(text)
+    }
+  }
+  armCacheWarning($, s)
+  await watchLimits($, s)
+  return s
+}
+
+// Keep readings for the forecast, and arm a reminder for a limit at its critical level.
+async function watchLimits($: EngineInterface, s: Snapshot): Promise<void> {
+  const limits = allLimits(s, await read($, account))
+  await update($, pace, p => record(p, limits, s.at))
+  if (!cfg.resetNotify) return
+  for (const l of limits) {
+    if (l.percent < cfg.limitCritical || !l.resetsAt) continue
+    const key = `${l.kind}:${l.resetsAt}`
+    const wait = Date.parse(l.resetsAt) - s.at
+    if (armedResets.has(key) || !(wait > 0)) continue
+    armedResets.add(key)
+    const name = nameOf(l, cfg.lang)
+    $.clock.after(wait + 5000, () => void announceReset($, name).catch(() => undefined))
+  }
+}
+
+async function announceReset($: EngineInterface, name: string): Promise<void> {
+  const text = STRINGS[cfg.lang].restored(name)
+  $.ui.toast(text)
+  await $.ui.notify(text, { title: 'Claude' })
+  await refresh($, 'quiet')
+}
+
+async function refresh($: EngineInterface, mode: Mode): Promise<void> {
+  await take($, await $.session.usage(), mode)
+}
+
+async function countAgents($: EngineInterface): Promise<void> {
+  const agents = (await $.agent.list()).filter(a => LIVE_AGENT.has(a.status)).length
+  await update($, activity, a => (a.agents === agents ? a : { ...a, agents }))
+}
+
+// Warn shortly before a warm cache expires while nobody is using the session.
+function armCacheWarning($: EngineInterface, s: Snapshot): void {
+  const at = s.cache?.isWarm ? s.cache.expiresAt : undefined
+  if (!cfg.toasts || cfg.cacheWarnSeconds <= 0 || at === undefined || at === cacheWarnedFor) return
+  cacheTimer?.cancel()
+  const wait = at - cfg.cacheWarnSeconds * 1000 - s.at
+  if (wait < 0) return
+  cacheTimer = $.clock.after(wait, () => void cacheDue($, at).catch(() => undefined))
+}
+
+async function cacheDue($: EngineInterface, at: number): Promise<void> {
+  const now = await $.clock.now()
+  const u = await $.session.usage()
+  // A request since then moved the expiry: a later arm covers it.
+  if (u.promptCache?.expiresAt !== at || !u.promptCache.isWarm) return
+  const info = await $.session.info()
+  if (info.state?.status === 'busy') return
+  cacheWarnedFor = at
+  const secs = Math.max(1, Math.round((at - now) / 1000))
+  $.ui.toast(STRINGS[cfg.lang].cacheExpiring(secs))
+}
+
+// Claude Code's own login: the macOS keychain, else its credentials file.
+async function readToken($: EngineInterface): Promise<string | undefined> {
+  const { sysname } = await $.session.machine()
+  if (sysname === 'Darwin') {
+    const ran = await $.process.run(['security', 'find-generic-password', '-s', 'Claude Code-credentials', '-w'], {
+      timeoutMs: 5000,
+    })
+    const token = ran.exitCode === 0 ? tokenFrom(ran.stdout) : undefined
+    if (token) return token
+  }
+  const dir = (await $.env.get('CLAUDE_CONFIG_DIR')) ?? `${(await $.env.get('HOME')) ?? ''}/.claude`
+  const file = await $.fs.read(`${dir}/.credentials.json`).catch(() => undefined)
+  return typeof file === 'string' ? tokenFrom(file) : undefined
+}
+
+// Per-model weekly limits (such as Fable) come only from the account's usage
+// endpoint; a subscription without them simply has no such rows.
+async function fetchAccount($: EngineInterface, isForced: boolean): Promise<void> {
+  if (!cfg.modelLimits) return
+  const now = await $.clock.now()
+  if (now - accountAt < (isForced ? ACCOUNT_MIN_MS : 60_000)) return
+  accountAt = now
+  const token = await readToken($)
+  if (!token) return
+  const res = await $.http.fetch(USAGE_URL, {
+    headers: { Authorization: `Bearer ${token}`, 'anthropic-beta': 'oauth-2025-04-20' },
+  })
+  if (!res.ok) return
+  const a = parseAccount(res.text, now)
+  if (!a) return
+  await update($, account, () => a)
+  const s = await read($, snap)
+  if (s) await watchLimits($, s)
+  if (s) {
+    for (const { key, text } of crossings(s, cfg, a)) {
+      if (warned.has(key) || !key.startsWith('model:')) continue
+      warned.add(key)
+      if (cfg.toasts) $.ui.toast(text)
+    }
+  }
+}
+
+function limitPercents(s: Snapshot | null, a: Parameters<typeof allLimits>[1]): Map<string, number> {
+  return new Map(s ? allLimits(s, a).map(l => [label(l), l.percent] as const) : [])
+}
+
+/** When a compaction was last counted, so its two signals count it once. */
+let compactedAt = 0
+
+async function countCompaction($: EngineInterface): Promise<void> {
+  const now = await $.clock.now()
+  if (now - compactedAt < 60_000) return
+  compactedAt = now
+  await update($, activity, a => ({ ...a, compactions: (a.compactions ?? 0) + 1 }))
+}
+
+export const register: Register = (on, options) => {
+  cfg = readConfig(options)
+
+  on('session.start', async ($, e, next) => {
+    const result = await next(e)
+    // Follow Claude Code's own language unless the person chose one.
+    const setting = await $.settings.read({ key: 'language' }).catch(() => undefined)
+    cfg = { ...cfg, lang: pickLang(cfg.language, setting, await $.env.get('LANG')) }
+    // The gauges draw under the prompt; clear any status line an older
+    // version of this mod left behind.
+    $.ui.status(undefined)
+    await $.command.register({
+      name: 'gauge',
+      description: 'Show Claude usage in detail: context, rate limits, prompt cache, cost',
+    })
+    await $.command.register({
+      name: 'gauge-view',
+      description: 'Switch the usage gauges: full, limits only, or off (no argument cycles)',
+      argumentHint: '[full|limits|off]',
+      immediate: true,
+    })
+    // The view chosen in an earlier session.
+    const kept = await $.store.get(VIEW_KEY)
+    if (kept === 'full' || kept === 'limits' || kept === 'off') await update($, view, () => kept)
+    // The window /context measures against (a compaction window may be smaller
+    // than the model's), so the percent agrees with /context from the start.
+    const first = await $.session.usage({ breakdown: 'summary' })
+    const b = first.context.breakdown
+    if (b) {
+      await update($, activity, a => ({
+        ...a,
+        window: b.rawMaxTokens,
+        compactAt: b.isAutoCompactEnabled ? b.autoCompactThreshold : undefined,
+        model: a.model ?? b.modelLabel,
+      }))
+    }
+    await take($, first, 'seed')
+    // Seed per-model warnings too, so a reload does not repeat them.
+    await fetchAccount($, true).catch(() => undefined)
+    const s = await read($, snap)
+    if (s) for (const c of crossings(s, cfg, await read($, account))) warned.add(c.key)
+    // Keep countdowns and the agent count fresh between turns.
+    $.clock.every(cfg.refreshSeconds * 1000, () => {
+      void refresh($, 'quiet').catch(() => undefined)
+      void countAgents($).catch(() => undefined)
+    })
+    $.clock.every(ACCOUNT_POLL_MS, () => void fetchAccount($, true).catch(() => undefined))
+    return result
+  })
+
+  on('prompt.submit', async ($, e, next) => {
+    const s = await read($, snap)
+    base = {
+      ctxTokens: s?.ctxTokens,
+      usd: s?.usd,
+      tools: (await read($, activity)).tools,
+      limits: limitPercents(s, await read($, account)),
+    }
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  on('tool.call', async ($, e, next) => {
+    await update($, activity, a => ({ ...a, tools: a.tools + 1 }))
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  on('turn.complete', async ($, e, next) => {
+    const result = await next(e)
+    const used = e.usage
+    if (used) {
+      await update($, activity, a => ({
+        ...a,
+        input: {
+          fresh: a.input.fresh + used.input_tokens,
+          cacheRead: a.input.cacheRead + used.cache_read_input_tokens,
+          cacheWrite: a.input.cacheWrite + used.cache_creation_input_tokens,
+        },
+      }))
+    }
+    if (e.agentId !== undefined) return result
+    const u = await $.session.usage({ breakdown: 'summary' })
+    const b = u.context.breakdown
+    await update($, activity, a => ({
+      ...a,
+      turns: a.turns + 1,
+      model: b?.modelLabel ?? e.usage?.model ?? a.model,
+      compactAt: b?.isAutoCompactEnabled ? b.autoCompactThreshold : undefined,
+      window: b?.rawMaxTokens ?? a.window,
+    }))
+    await countAgents($).catch(() => undefined)
+    await fetchAccount($, true).catch(() => undefined)
+    const s = await take($, u, 'quiet')
+    const act = await read($, activity)
+    const after = limitPercents(s, await read($, account))
+    const turn: Turn = {
+      durationMs: e.durationMs,
+      tools: act.tools - (base?.tools ?? act.tools),
+      ctxDelta:
+        base?.ctxTokens !== undefined && s.ctxTokens !== undefined ? s.ctxTokens - base.ctxTokens : undefined,
+      usdDelta: base?.usd !== undefined && s.usd !== undefined ? s.usd - base.usd : undefined,
+      limits: [...after].flatMap(([name, pct]) => {
+        const before = base?.limits.get(name)
+        return before === undefined ? [] : [{ label: name, delta: pct - before }]
+      }),
+      tokens: e.usage && {
+        input: e.usage.input_tokens,
+        output: e.usage.output_tokens,
+        cacheRead: e.usage.cache_read_input_tokens,
+        cacheWrite: e.usage.cache_creation_input_tokens,
+      },
+    }
+    await update($, lastTurn, () => turn)
+    base = undefined
+    return result
+  })
+
+  // Count the main conversation's compactions: by the boundary row a compaction
+  // writes, and by the PostCompact hook, in case a plugin answers one of them
+  // before this one sees it. Both seen for one compaction count it once.
+  on('session.append', { door: 'compaction' }, async ($, e, next) => {
+    const result = await next(e)
+    if (!e.agentId && e.message.type === 'system' && e.message.name === 'compact_boundary') await countCompaction($)
+    return result
+  }).catch(($, e, next) => next(e))
+  on('classic.PostCompact', async ($, e, next) => {
+    const result = await next(e)
+    if (!e.agent_id) await countCompaction($)
+    return result
+  }).catch(($, e, next) => next(e))
+
+  on('session.measure', async ($, e, next) => {
+    await take($, e, 'warn')
+    void fetchAccount($, false).catch(() => undefined)
+    return next(e)
+  })
+
+  on('command.run', { command: 'gauge' }, async $ => {
+    const u = await $.session.usage({ breakdown: 'summary' })
+    await fetchAccount($, true).catch(() => undefined)
+    const s = await take($, u, 'quiet')
+    const a = await read($, account)
+    const act = await read($, activity)
+    const turn = await read($, lastTurn)
+    const summary = layoutText(layout(s, cfg, a, act, turn))
+    const categories = u.context.breakdown?.categories ?? []
+    return {
+      text: ['```', ...summary, '```', '', details(s, cfg, categories, u.promptCache?.lastMissCauses, a, act, turn)].join('\n'),
+      isTextDisplayOnly: true,
+    }
+  })
+
+  on('command.run', { command: 'gauge-view' }, async ($, e) => {
+    const t = STRINGS[cfg.lang]
+    const want = nextView(await read($, view), e.args)
+    if (!want) return { text: t.viewUnknown(e.args.trim()), isTextDisplayOnly: true }
+    await update($, view, () => want)
+    await $.store.set(VIEW_KEY, want)
+    return { text: t.viewSet(t.views[want]), isTextDisplayOnly: true }
+  })
+
+  // Draw three lines under the prompt's hint line: context, limits, the rest.
+  on('ui.render', { component: 'PromptHint' }, async ($, e, next) => {
+    const hint = await next(e)
+    const s = await read($, snap)
+    if (!s) return hint
+    const { Box, Text } = $.ui.resolve(e)
+    const l = layout(
+      s,
+      cfg,
+      await read($, account),
+      await read($, activity),
+      await read($, lastTurn),
+      e.viewport?.columns,
+      await read($, view),
+      await read($, pace),
+    )
+    if (!l.context && l.limits.length === 0 && l.other.length === 0) return hint
+
+    const gauge = (item: Item, f: Fit) => {
+      const b = bar(item.percent, f.bar, l.style)
+      const { forecast, note } = shownNotes(item, f)
+      const isCalm = item.level === 'ok'
+      return (
+        <Text>
+          <Text dimColor>{shownName(item, f)} </Text>
+          {f.bar > 0 && <Text color={COLOR[item.level]}>{b.filled}</Text>}
+          {f.bar > 0 && <Text color="inactive">{b.empty} </Text>}
+          {isCalm ? <Text>{item.percent}%</Text> : <Text color={COLOR[item.level]}>{item.percent}%</Text>}
+          {forecast && <Text color={item.isSoon ? 'error' : 'warning'}> {forecast}</Text>}
+          {forecast && note && <Text dimColor>{SEP}</Text>}
+          {note && (
+            <Text color={isCalm ? undefined : COLOR[item.level]} dimColor={isCalm}>
+              {forecast ? '' : ' '}
+              {note}
+            </Text>
+          )}
+        </Text>
+      )
+    }
+    const parts = (list: readonly Part[], lead: boolean) =>
+      list.map((part, i) => (
+        <Text>
+          {(lead || i > 0) && <Text dimColor>{SEP}</Text>}
+          {part.segs.map(seg =>
+            seg.color ? <Text color={seg.color}>{seg.text}</Text> : <Text dimColor={seg.dim}>{seg.text}</Text>,
+          )}
+        </Text>
+      ))
+
+    return (
+      <Box flexDirection="column">
+        {hint}
+        {l.context && (
+          <Box flexWrap="wrap">
+            {gauge(l.context, { isShort: false, notes: 'all', bar: l.ctxBar })}
+            {parts(l.contextInfo, true)}
+          </Box>
+        )}
+        {l.limits.length > 0 && (
+          <Box flexWrap="wrap" columnGap={GAP.length}>
+            {l.limits.map(item => gauge(item, l.fit))}
+          </Box>
+        )}
+        {l.other.length > 0 && <Box flexWrap="wrap">{parts(l.other, false)}</Box>}
+      </Box>
+    )
+  })
+}
