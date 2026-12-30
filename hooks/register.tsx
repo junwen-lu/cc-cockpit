@@ -814,24 +814,27 @@ export const register: Register = (on, options) => {
     )
     if (!l.context && l.limits.length === 0 && l.other.length === 0) return hint
 
+    // Without colour only the glyphs tell a bar's cells apart, so a bar that has one kind takes blocks.
+    const isPlain = !!(await $.env.get('NO_COLOR').catch(() => undefined))
+    const style = isPlain && l.style === 'line' ? 'block' : l.style
+    // The theme's quiet green: dark on a dark screen, pale on a light one. In light-ansi it
+    // is the green of the used cells.
+    const theme = await $.settings.read({ key: 'theme' }).catch(() => undefined)
+    const spare = theme === 'light-ansi' ? 'diffAddedWord' : 'diffAdded'
+
     const gauge = (item: Item, f: Fit) => {
       const { forecast, note } = shownNotes(item, f)
       const isCalm = item.level === 'ok'
       return (
         <Text>
           <Text dimColor>{shownName(item, f)} </Text>
-          {barPieces(item.percent, f.bar, l.style, item.even).map(p => {
-            const isBlock = l.style === 'block'
-            const color = {
-              used: COLOR[item.level],
-              over: 'error',
-              // The theme's quiet green: dark on a dark screen, pale on a light one.
-              spare: 'diffAdded',
-              empty: isBlock ? 'subtle' : 'inactive',
-            }[p.kind]
+          {barPieces(item.percent, f.bar, style, item.even).map(p => {
+            const isBlock = style === 'block'
+            const empty = isBlock ? 'subtle' : 'inactive'
+            const color = { used: COLOR[item.level], over: 'error', spare, empty }[p.kind]
             // Blocks are drawn as squares, as tall as the text: full blocks fill the row
             // and touch the bar above.
-            return <Text color={color}>{isBlock ? '■'.repeat(p.text.length) : p.text}</Text>
+            return <Text color={color}>{isBlock && !isPlain ? '■'.repeat(p.text.length) : p.text}</Text>
           })}
           {f.bar > 0 && <Text> </Text>}
           {isCalm ? <Text>{item.percent}%</Text> : <Text color={COLOR[item.level]}>{item.percent}%</Text>}

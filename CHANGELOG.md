@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.2 — 2026-12-30
+
+- With `NO_COLOR` set the bars are `██████▒░`: in 0.13.1 all their cells looked alike.
+- In the `light-ansi` theme, room to spare no longer has the green of what is used.
+
 ## 0.13.1 — 2026-12-30
 
 - Bars are as tall as the text. In 0.13.0 they filled the whole row in some terminals, iTerm2

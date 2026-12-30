@@ -200,6 +200,27 @@ for (const surface of ['terminal', 'desktop'] as const) {
   })
 }
 
+for (const noColor of [undefined, '1']) {
+  test(`a bar's cells differ by colour, or by glyph when NO_COLOR is ${noColor ?? 'not set'}`, async ($, on) => {
+    on('clock.now', () => ({ value: NOW }))
+    on('ui.toast', () => ({ value: undefined }))
+    on('clock.after', () => ({ value: undefined }))
+    on('env.get', (_, e) => ({ value: e.name === 'NO_COLOR' ? noColor : undefined }))
+    on('session.measure', (_, e) => ({ changed: e.changed }))
+    await $.session.measure({ ...sub, changed: ['context', 'rateLimits'] })
+    const ui = await $.ui.mount({
+      plugin: 'usage-gauge',
+      surface: 'terminal',
+      component: 'PromptHint',
+      props: { isDraft: false, isWorking: false, hint: '' },
+    })
+    const text = JSON.stringify(await ui.find({ type: 'Box' }))
+    expect(text.includes('■')).toBe(!noColor)
+    expect(text.includes('░')).toBe(!!noColor)
+    await ui.unmount()
+  })
+}
+
 test('measure toasts a crossing once', async ($, on) => {
   const toasts: string[] = []
   on('clock.now', () => ({ value: NOW }))

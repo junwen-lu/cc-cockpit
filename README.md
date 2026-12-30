@@ -34,8 +34,9 @@ In Chinese (by default it follows Claude Code's own language; switch any time wi
   as **Fable** when your subscription has them. A limit shows when it resets only once it needs
   attention (yellow at 80%, red at 95%), or when at its pace it will **run out before it resets**:
   the pace of the last two hours when there is one, else the window's average so far.
-  A limit's bar also sets the use against an even one until the reset: dark green (`▒` above) is what
-  an even use would have reached by now, so room to spare, and red is what is used past it. Turn it off with `paceMark`.
+  A limit's bar also sets the use against an even one until the reset: the muted green (`▒` above; dark
+  on a dark theme, pale on a light one) is what an even use would have reached by now, so room to spare,
+  and red is what is used past it. Turn it off with `paceMark`.
 - **Last line** (dim): session age, turns, running background tasks, prompt-cache hit rate and how long
   the cache stays warm (yellow in its last five minutes; "cache expired" once it has), the estimated cost when billed per token, and how long the last turn took.
 
@@ -136,7 +137,8 @@ Nothing else leaves your machine: no analytics, no other host.
 ## Compatibility
 
 Made for Claude Code's mods, and tested with 2.1.346. The gauges draw in the terminal and the desktop app; the
-turn end line in the terminal only. The tests run on Linux, macOS and Windows.
+turn end line in the terminal only. The colours are the theme's own, the
+colour-blind and 16-colour themes included; with `NO_COLOR` the bars tell their cells apart by shape. The tests run on Linux, macOS and Windows.
 
 ## Settings
 
@@ -154,7 +156,7 @@ Set these in `/config` (or when installing):
 | `showCost` | auto | `auto` (only per-token billing), `always`, `never` |
 | `barWidth` | 8 | cells per gauge; 0 = percentages only |
 | `barStyle` | block | `block` █, `shade` ▰▱, `line` ━, `dots` ●○ |
-| `paceMark` | true | set each limit's bar against an even use: dark green = to spare, red = past it |
+| `paceMark` | true | set each limit's bar against an even use: muted green = to spare, red = past it |
 | `language` | auto | `auto` (Claude Code's language, then the locale), `zh`, `en` |
 | `refreshSeconds` | 30 | countdown refresh between turns |
 | `speedWarn` | 50 | an output speed under this is yellow, tok/s |
