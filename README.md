@@ -44,14 +44,16 @@ go first: on the context line the model, the last turn, then the compaction deta
 limits line the names shorten (`5h`, `Week`, `Fable`), then reset times give way to run-out
 forecasts, then the bars go; on the last line the last turn and the turn count.
 
-Each turn's end line gets what the turn cost and a copy button:
+Under each turn's end line, what the turn cost and a copy button:
 
 ```
-✻ Baked for 1m 8s · cost ~$0.42 ⧉ copy
+✻ Baked for 1m 8s
+  cost: $0.42     ⧉
 ```
 
-Click **⧉ copy** to put that turn's answer on the clipboard (the terminal's clipboard, as
-`/copy` writes it). The cost is the session cost's growth over the turn, an estimate on a
+The amount is green under $0.50, yellow under $2 and red from there. In the fullscreen
+terminal, click **⧉** to put that turn's answer on the clipboard; on the main screen, where
+clicks do not reach it, the line reads `⧉ /copy`: Claude Code's `/copy` copies the latest answer. The cost is the session cost's growth over the turn, an estimate on a
 subscription.
 
 When a limit that reached its critical level resets, a system notification tells you, so you

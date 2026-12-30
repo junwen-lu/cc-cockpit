@@ -178,7 +178,12 @@ export function cacheText(s: Snapshot): string | undefined {
 
 /** A turn's cost: cents, or under a cent. */
 export function usdText(usd: number): string {
-  return usd < 0.005 ? '<$0.01' : `~$${usd.toFixed(2)}`
+  return usd < 0.005 ? '<$0.01' : `$${usd.toFixed(2)}`
+}
+
+/** A turn's cost as a colour: green under $0.50, yellow under $2, red from there. */
+export function usdColor(usd: number): 'success' | 'warning' | 'error' {
+  return usd < 0.5 ? 'success' : usd < 2 ? 'warning' : 'error'
 }
 
 /** The ended turn whose duration is nearest `ms`, within a second and a half. */

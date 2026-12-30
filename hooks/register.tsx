@@ -22,6 +22,7 @@ import {
   record,
   SEP,
   snapshot,
+  usdColor,
   usdText,
   shownName,
   shownNotes,
@@ -53,6 +54,8 @@ const lastTurn = atom({ plugin: 'usage-gauge', key: 'turn' } as const, null, { s
 /** The latest main-loop turns, newest last, for their end lines. */
 const ended = atom({ plugin: 'usage-gauge', key: 'ended' } as const, [] as Ended[], { shape: 'ended-1' })
 const ENDED_KEEP = 30
+/** The end line whose answer was last copied (its duration), drawn as copied. */
+const copiedTurn = atom({ plugin: 'usage-gauge', key: 'copied' } as const, null as number | null)
 
 // The usage endpoint is polled at most this often after a turn, and between turns this often.
 const ACCOUNT_MIN_MS = 20_000
@@ -205,6 +208,26 @@ async function countCompaction($: EngineInterface): Promise<void> {
   await update($, activity, a => ({ ...a, compactions: (a.compactions ?? 0) + 1 }))
 }
 
+/** When the latest prompt was sent, and the session's cost then. */
+let turnStart: { at: number; usd?: number } | undefined
+
+/**
+ * The turn that just ended, read afresh: for an end line drawn before
+ * `turn.complete` has recorded it. Only the line of the latest turn, whose
+ * duration matches the time since the prompt, gets one.
+ */
+async function turnNow($: EngineInterface, durationMs: number): Promise<Ended | undefined> {
+  if (!turnStart) return undefined
+  const now = await $.clock.now()
+  if (Math.abs(now - turnStart.at - durationMs) > 5000) return undefined
+  const rows = await $.session.messages({ last: 40 })
+  if ('deny' in rows) return undefined
+  const answer = [...rows].reverse().find(m => m.role === 'assistant' && m.text.trim() !== '')?.text ?? ''
+  const u = await $.session.usage()
+  const usd = turnStart.usd !== undefined && u.cost?.usd !== undefined ? u.cost.usd - turnStart.usd : undefined
+  return { durationMs, usd, answer }
+}
+
 export const register: Register = (on, options) => {
   cfg = readConfig(options)
 
@@ -267,6 +290,7 @@ export const register: Register = (on, options) => {
 
   on('prompt.submit', async ($, e, next) => {
     const s = await read($, snap)
+    turnStart = { at: await $.clock.now(), usd: s?.usd }
     base = {
       ctxTokens: s?.ctxTokens,
       usd: s?.usd,
@@ -296,6 +320,9 @@ export const register: Register = (on, options) => {
     }
     if (e.agentId !== undefined) return result
     const u = await $.session.usage({ breakdown: 'summary' })
+    // Before anything slow: the turn's end line may be drawing now.
+    const spent = turnStart?.usd !== undefined && u.cost?.usd !== undefined ? u.cost.usd - turnStart.usd : undefined
+    await update($, ended, list => [...list, { durationMs: e.durationMs, usd: spent, answer: e.answer }].slice(-ENDED_KEEP))
     const b = u.context.breakdown
     await update($, activity, a => ({
       ...a,
@@ -327,7 +354,6 @@ export const register: Register = (on, options) => {
       },
     }
     await update($, lastTurn, () => turn)
-    await update($, ended, list => [...list, { durationMs: e.durationMs, usd: turn.usdDelta, answer: e.answer }].slice(-ENDED_KEEP))
     base = undefined
     return result
   })
@@ -393,29 +419,39 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'TurnDuration' }, async ($, e, next) => {
     const line = await next(e)
     if (!cfg.turnFooter || e.surface !== 'terminal' || e.props.waitingFor) return line
-    const turn = endedNear(await read($, ended), e.props.durationMs)
+    const turn = endedNear(await read($, ended), e.props.durationMs) ?? (await turnNow($, e.props.durationMs))
     if (!turn) return line
     const t = STRINGS[await read($, langNow)]
-    const cost = turn.usd !== undefined && turn.usd > 0 && cfg.showCost !== 'never' ? t.turnCost(usdText(turn.usd)) : undefined
+    const usd = turn.usd !== undefined && turn.usd > 0 && cfg.showCost !== 'never' ? turn.usd : undefined
     const answer = turn.answer
     const { Box, Button, Text } = $.ui.resolve(e)
+    // A click reaches a Button only in the fullscreen terminal; on the main
+    // screen the line points to /copy, which copies the latest answer.
+    const isClickable = e.viewport?.isFullscreen === true
+    const isCopied = (await read($, copiedTurn)) === turn.durationMs
+    // A line of its own under the end line, lined up with its text.
     return (
-      <Box flexDirection="row">
+      <Box flexDirection="column">
         {line}
-        {cost && <Text dimColor>{SEP}{cost}</Text>}
-        {answer && <Text> </Text>}
-        {answer && (
-          <Button
-            key={`copy:${turn.durationMs}`}
-            plain
-            dimColor
-            label={t.copy}
-            onPress={async press => {
-              const done = await $.ui.copy({ text: answer, surface: press.surface })
-              await $.ui.toast(done.isCopied ? t.copied : t.copyFailed(done.reason))
-            }}
-          />
-        )}
+        <Box flexDirection="row" paddingLeft={2}>
+          {usd !== undefined && <Text dimColor>{t.turnCost}</Text>}
+          {usd !== undefined && <Text color={usdColor(usd)}>{usdText(usd)}</Text>}
+          {usd !== undefined && answer && <Text>{'     '}</Text>}
+          {answer && isClickable && (
+            <Button
+              key={`copy:${turn.durationMs}`}
+              plain
+              dimColor
+              label={isCopied ? t.copiedMark : t.copy}
+              onPress={async press => {
+                const done = await $.ui.copy({ text: answer, surface: press.surface })
+                if (done.isCopied) await update($, copiedTurn, () => turn.durationMs)
+                await $.ui.toast(done.isCopied ? t.copied : t.copyFailed(done.reason))
+              }}
+            />
+          )}
+          {answer && !isClickable && <Text dimColor>{t.copy} /copy</Text>}
+        </Box>
       </Box>
     )
   }).catch(($, e, next) => next(e))

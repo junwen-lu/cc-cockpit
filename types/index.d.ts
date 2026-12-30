@@ -73,6 +73,7 @@ declare module 'claude-code' {
       pace: Shaped<Pace>
       ended: Shaped<Ended[]>
       lang: 'zh' | 'en'
+      copied: number | null
     }
   }
 }
