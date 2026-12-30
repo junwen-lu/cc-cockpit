@@ -4,6 +4,7 @@ import type { EngineInterface, Register, SessionUsage, Timer } from 'claude-code
 import type { Ended, Snapshot, Speed, Turn, Used, View } from '../types'
 import { credentialsDir, parseAccount, tokenFrom, USAGE_URL, usesOwnBilling } from './account'
 import { addRequest, lostTokens, NO_SPEND, sizeOf, spendSince, whyOf, type Spend } from './why'
+import { addBags, addToDay, dayIn, dayOf, HISTORY_DAYS, historyText, isEmpty, keyOf, readDay, readHistoryArg, type Bag, type Day } from './history'
 import { isLang, LANGS, nextLang, pickLang, STRINGS, type Lang } from './i18n'
 import {
   allLimits,
@@ -332,7 +333,9 @@ async function countCompaction($: EngineInterface): Promise<void> {
 type Tally = { used: Used; agentUsd: number; spend: Spend; timed: { tokens: number; ms: number; requests: number } }
 let tally: Tally = { used: { input: 0, output: 0 }, agentUsd: 0, spend: NO_SPEND, timed: { tokens: 0, ms: 0, requests: 0 } }
 
-function countUsed(u: { input_tokens: number; cache_creation_input_tokens: number; output_tokens: number } | null): void {
+type Counted = { input_tokens: number; cache_creation_input_tokens: number; cache_read_input_tokens: number; output_tokens: number }
+
+function countUsed(u: Counted | null): void {
   if (!u) return
   const { input, output } = tally.used
   tally = {
@@ -353,6 +356,75 @@ async function countAgentUsd($: EngineInterface): Promise<void> {
     if (!cost || cost.usd <= before) continue
     tally = { ...tally, agentUsd: tally.agentUsd + cost.usd - before }
     agentCosts.set(id, cost.usd)
+  }
+}
+
+// The usage history: what is not stored yet, the session's cost when last read, and the
+// model that answered last, which has the cost no request accounts for.
+let unkept: Bag = {}
+let seenUsd: number | undefined
+let isCounting = false
+let lastModel: string | undefined
+
+/**
+ * Adds what the session's cost grew by since the last reading to `usage`'s model. Read
+ * after every request, so each model gets its own requests' cost.
+ */
+async function countSpent($: EngineInterface, usage?: (Counted & { model: string }) | null): Promise<void> {
+  if (!cfg.history) return
+  const usd = (await $.session.usage()).cost?.usd
+  const grown = usd !== undefined && seenUsd !== undefined ? Math.max(0, usd - seenUsd) : 0
+  // Never back: two readings can cross. A new conversation starts over at `turn.start`.
+  if (usd !== undefined) seenUsd = Math.max(usd, seenUsd ?? 0)
+  if (usage) {
+    lastModel = usage.model
+    isCounting = true
+  }
+  const model = lastModel ?? modelId
+  if (!model || (!usage && grown === 0)) return
+  const cacheWrite = usage?.cache_creation_input_tokens || 0
+  const spent = {
+    usd: grown,
+    input: (usage?.input_tokens || 0) + cacheWrite,
+    output: usage?.output_tokens || 0,
+    cacheRead: usage?.cache_read_input_tokens || 0,
+    cacheWrite,
+  }
+  unkept = addBags(unkept, { [model]: spent })
+}
+
+/** Stores what was spent since the last time. Other sessions write the same day: add to what is there. */
+async function keepHistory($: EngineInterface): Promise<void> {
+  if (!cfg.history) return
+  await countSpent($)
+  if (isEmpty(unkept)) return
+  const bag = unkept
+  unkept = {}
+  try {
+    // A worktree counts as its repository.
+    const repo = await $.session.repo().catch(() => null)
+    const project = repo?.root ?? (await $.session.root())
+    const now = await $.clock.now()
+    const key = keyOf(dayOf(now))
+    for (let tries = 0; tries < 10; tries++) {
+      const { value, version } = await $.store.get(key, { isVersioned: true })
+      const { isSet } = await $.store.set(key, addToDay(readDay(value), project, bag), { ifVersion: version })
+      if (!isSet) continue
+      if (version === 0) await dropOldDays($, now).catch(() => undefined)
+      return
+    }
+    throw new Error('the store stayed busy')
+  } catch {
+    // Kept for the next time.
+    unkept = addBags(bag, unkept)
+  }
+}
+
+async function dropOldDays($: EngineInterface, now: number): Promise<void> {
+  const oldest = dayOf(now, HISTORY_DAYS - 1)
+  for (const key of await $.store.keys()) {
+    const day = dayIn(key)
+    if (day !== undefined && day < oldest) await $.store.delete(key)
   }
 }
 
@@ -460,12 +532,18 @@ export const register: Register = (on, options) => {
       argumentHint: `[${LANGS.join('|')}|auto]`,
       immediate: true,
     })
+    await $.command.register({
+      name: 'gauge-history',
+      description: 'Show what recent days cost, by day, project and model (7 days; give a number for more, or clear)',
+      argumentHint: '[days|clear]',
+    })
     // The view chosen in an earlier session.
     const kept = await $.store.get(VIEW_KEY)
     if (kept === 'full' || kept === 'limits' || kept === 'off') await update($, view, () => kept)
     // The window /context measures against (a compaction window may be smaller
     // than the model's), so the percent agrees with /context from the start.
     const first = await $.session.usage({ breakdown: 'summary' })
+    seenUsd = first.cost?.usd
     const b = first.context.breakdown
     if (b) {
       await update($, activity, a => ({
@@ -489,6 +567,8 @@ export const register: Register = (on, options) => {
     $.clock.every(cfg.refreshSeconds * 1000, () => {
       void refresh($, 'quiet').catch(() => undefined)
       void countAgents($).catch(() => undefined)
+      // A long turn, or subagents working on after one.
+      void keepHistory($).catch(() => undefined)
     })
     $.clock.every(ACCOUNT_POLL_MS, () => void fetchAccount($, true).catch(() => undefined))
     return result
@@ -499,6 +579,8 @@ export const register: Register = (on, options) => {
     const s = await read($, snap)
     await countAgentUsd($).catch(() => undefined)
     const usd = (await $.session.usage()).cost?.usd
+    // A resumed session's earlier cost is not today's, and a cleared one starts over.
+    if (!isCounting || seenUsd === undefined || (usd !== undefined && usd < seenUsd)) seenUsd = usd
     const start = { at: await $.clock.now(), usd, tally }
     running = { turnId: e.turnId, start }
     starts.push(start)
@@ -534,6 +616,7 @@ export const register: Register = (on, options) => {
       countUsed(result.usage)
       // At each request: the engine drops the agent, and its cost, once it is done.
       await countAgentUsd($).catch(() => undefined)
+      await countSpent($, result.usage).catch(() => undefined)
       return result
     }
     // Fewer messages than before: another conversation (cleared, compacted, rewound).
@@ -549,6 +632,7 @@ export const register: Register = (on, options) => {
     const result = yield* next(e)
     countUsed(result.usage)
     const took = (await $.clock.now()) - sentAt
+    await countSpent($, result.usage).catch(() => undefined)
     if (result.usage) {
       held = { tokens: sizeOf(result.usage), messages: e.messageCount }
       const lost = lostTokens(result.usage, had)
@@ -648,8 +732,17 @@ export const register: Register = (on, options) => {
     }
     await update($, lastTurn, () => last)
     base = undefined
+    await keepHistory($).catch(() => undefined)
     return result
   })
+
+  on('session.end', async ($, e, next) => {
+    await keepHistory($).catch(() => undefined)
+    // After /clear or a resume the process goes on with another session's cost.
+    seenUsd = undefined
+    isCounting = false
+    return next(e)
+  }).catch(($, e, next) => next(e))
 
   // Count the main conversation's compactions: by the boundary row a compaction
   // writes, and by the PostCompact hook, in case a plugin answers one of them
@@ -684,6 +777,26 @@ export const register: Register = (on, options) => {
       text: ['```', ...summary, '```', '', details(s, cfg, categories, u.promptCache?.lastMissCauses, a, act, turn)].join('\n'),
       isTextDisplayOnly: true,
     }
+  })
+
+  on('command.run', { command: 'gauge-history' }, async ($, e) => {
+    const H = STRINGS[cfg.lang].history
+    const want = readHistoryArg(e.args)
+    if (want === undefined) return { text: H.unknown(e.args.trim()), isTextDisplayOnly: true }
+    if (want === 'clear') {
+      await countSpent($).catch(() => undefined)
+      unkept = {}
+      for (const key of await $.store.keys()) if (dayIn(key) !== undefined) await $.store.delete(key)
+      return { text: H.cleared, isTextDisplayOnly: true }
+    }
+    if (!cfg.history) return { text: H.off, isTextDisplayOnly: true }
+    await keepHistory($).catch(() => undefined)
+    const now = await $.clock.now()
+    const oldest = dayOf(now, want - 1)
+    const known = (await $.store.keys()).flatMap(key => dayIn(key) ?? []).sort()
+    const days = new Map<string, Day>()
+    for (const day of known) if (day >= oldest) days.set(day, readDay(await $.store.get(keyOf(day))))
+    return { text: historyText(days, want, now, known[0], cfg.lang), isTextDisplayOnly: true }
   })
 
   on('command.run', { command: 'gauge-lang' }, async ($, e) => {

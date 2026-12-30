@@ -17,6 +17,8 @@ const EN = {
     d > 0 ? `${d}d${h > 0 ? `${h}h` : ''}` : h > 0 ? `${h}h${m > 0 ? `${pad(m)}m` : ''}` : m > 0 ? `${m}m` : `${s}s`,
   /** A time already spent, to the second under an hour. */
   spent: ({ h, m, s }: Omit<Parts, 'd'>): string => (h > 0 ? `${h}h${pad(m)}m` : m > 0 ? `${m}m${pad(s)}s` : `${s}s`),
+  /** Effort levels, by Claude Code's names for them. */
+  effort: { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'XHigh', max: 'Max' } as Record<string, string>,
   context: 'Context',
   five_hour: '5-hour',
   seven_day: 'Weekly',
@@ -100,6 +102,24 @@ const EN = {
     costSub: ' (estimate; usage inside a subscription is not billed)',
     costApi: ' (estimate, not your bill)',
   },
+  /** The /gauge-history report. */
+  history: {
+    title: '**Claude usage history**',
+    today: 'Today',
+    lastDays: (n: number) => `Last ${n} days`,
+    since: (day: string) => ` (recorded since ${day})`,
+    cache: (p: number, read: string, written: string, fresh: string) => `${p}% (read ${read}, written ${written}, uncached ${fresh})`,
+    byDay: 'By day',
+    byProject: 'By project',
+    byModel: 'By model',
+    others: (n: number) => `${n} others`,
+    note: (days: number) =>
+      `Estimated at list prices, not your bill; usage inside a subscription is not billed. Kept on this machine only, for ${days} days. \`/gauge-history 30\` shows more days, \`/gauge-history clear\` erases it.`,
+    none: 'No usage on record for these days. It is recorded from the first turn on, once this version is installed.',
+    off: 'The usage history is off. Turn on the `history` setting to record it.',
+    cleared: 'Usage history erased.',
+    unknown: (arg: string) => `Unknown argument "${arg}". Give a number of days, or clear.`,
+  },
 }
 
 export type Strings = typeof EN
@@ -109,6 +129,7 @@ const ZH: Strings = {
   span: ({ d, h, m, s }) =>
     d > 0 ? `${d}天${h > 0 ? `${h}小时` : ''}` : h > 0 ? `${h}小时${m > 0 ? `${m}分` : ''}` : m > 0 ? `${m}分钟` : `${s}秒`,
   spent: ({ h, m, s }) => (h > 0 ? `${h}小时${m}分` : m > 0 ? `${m}分${s}秒` : `${s}秒`),
+  effort: { low: '低', medium: '中', high: '高', xhigh: '超高', max: '最高' },
   context: '上下文',
   five_hour: '5小时额度',
   seven_day: '本周额度',
@@ -188,6 +209,23 @@ const ZH: Strings = {
     cost: '花费',
     costSub: '（估算；订阅额度内的用量不单独计费）',
     costApi: '（估算，不是账单）',
+  },
+  history: {
+    title: '**Claude 用量历史**',
+    today: '今天',
+    lastDays: n => `最近 ${n} 天`,
+    since: day => `（从 ${day} 开始记录）`,
+    cache: (p, read, written, fresh) => `${p}%（读取 ${read}，写入 ${written}，未走缓存 ${fresh}）`,
+    byDay: '按天',
+    byProject: '按项目',
+    byModel: '按模型',
+    others: n => `其他 ${n} 个`,
+    note: days =>
+      `按官方价格估算，不是账单；订阅额度内的用量不单独计费。只保存在本机，保留 ${days} 天。\`/gauge-history 30\` 看更多天，\`/gauge-history clear\` 清空。`,
+    none: '这几天还没有用量记录。装上这个版本后，从第一轮对话开始记录。',
+    off: '用量历史已关闭。打开 `history` 设置后开始记录。',
+    cleared: '用量历史已清空。',
+    unknown: arg => `不认识「${arg}」，可以填天数，或 clear。`,
   },
 }
 

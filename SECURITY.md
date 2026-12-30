@@ -20,7 +20,9 @@ Fixes go into the latest version only, so please check that it still happens the
   per-model limits. It is not stored, logged or shown. Set `modelLimits` to `false` and it is never read.
 - **One host.** The token goes to `api.anthropic.com` and nowhere else; it is also the only host in
   the plugin's manifest. There are no analytics.
-- **What it keeps.** Your choice of language and view, in Claude Code's own storage for the plugin.
+- **What it keeps.** In Claude Code's own storage for the plugin, on your machine: your choice of language
+  and view, and for `/gauge-history` each day's cost and tokens by project folder (its path) and model, for
+  90 days. No prompts or answers. `/gauge-history clear` erases the history; set `history` to `false` and none is kept.
 
 The code for this is `readToken` and `fetchAccount` in [hooks/register.tsx](hooks/register.tsx) and
 [hooks/account.ts](hooks/account.ts). Anything that breaks one of these points is a security problem.
@@ -40,6 +42,7 @@ The code for this is `readToken` and `fetchAccount` in [hooks/register.tsx](hook
 - **Claude Code 的登录令牌**：从 macOS 钥匙串的 `Claude Code-credentials`（通过系统的 `security` 命令）或 Claude Code 的
   `.credentials.json` 读取，只用来查询按模型计的额度，不保存、不写日志、不显示。把 `modelLimits` 设为 `false` 就完全不读取。
 - **只访问一个地址**：令牌只发给 `api.anthropic.com`，插件清单里也只声明了这一个地址，没有任何统计。
-- **保存的内容**：只有你选的语言和视图，存在 Claude Code 给插件的存储里。
+- **保存的内容**：都在本机，存在 Claude Code 给插件的存储里。包括你选的语言和视图，以及供 `/gauge-history` 使用的每日花费和
+  token 用量，按项目文件夹（含路径）和模型记录，保留 90 天。不保存提问和回答。`/gauge-history clear` 清空记录，把 `history` 设为 `false` 就不记录。
 
 违反以上任何一条，都算安全问题。

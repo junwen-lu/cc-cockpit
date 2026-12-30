@@ -26,6 +26,8 @@ export type Config = {
   costWarn: number
   costCritical: number
   costReason: boolean
+  /** Keep each day's cost and tokens, for /gauge-history. */
+  history: boolean
   resetNotify: boolean
   language: 'auto' | Lang
   lang: Lang
@@ -52,6 +54,7 @@ export const DEFAULTS: Config = {
   costWarn: 0.5,
   costCritical: 2,
   costReason: true,
+  history: true,
   resetNotify: true,
   language: 'auto',
   lang: 'en',
@@ -84,6 +87,7 @@ export function readConfig(o: PluginOptions): Config {
     costWarn: num(o.costWarn, DEFAULTS.costWarn, 0, 10_000),
     costCritical: num(o.costCritical, DEFAULTS.costCritical, 0, 10_000),
     costReason: typeof o.costReason === 'boolean' ? o.costReason : DEFAULTS.costReason,
+    history: typeof o.history === 'boolean' ? o.history : DEFAULTS.history,
     resetNotify: typeof o.resetNotify === 'boolean' ? o.resetNotify : DEFAULTS.resetNotify,
     language: isLang(o.language) ? o.language : 'auto',
     lang: isLang(o.language) ? o.language : DEFAULTS.lang,
@@ -375,19 +379,17 @@ export function modelName(model: string): string {
 /** Each model family in a colour of its own; one not named here draws grey. */
 const MODEL_COLOR: Record<string, Seg['color']> = { opus: 'claude', fable: 'merged', sonnet: 'suggestion', haiku: 'ide' }
 
-const EFFORT_NAME: Record<string, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'XHigh', max: 'Max' }
-
 /**
  * The model, in its family's colour, and the effort it runs at, or UltraCode when
  * that is on: yellow at xhigh, max and UltraCode, which cost the most.
  */
-export function modelSegs(id: string, effort: string | undefined, ultracode = false): Seg[] {
+export function modelSegs(id: string, effort: string | undefined, ultracode: boolean | undefined, lang: Lang): Seg[] {
   const model = modelName(id)
   const color = MODEL_COLOR[model.split(/[\s-]/)[0]?.toLowerCase() ?? '']
   const segs: Seg[] = [color ? { text: model, color } : { text: model, dim: true }]
   if (ultracode) segs.push({ text: ' (UltraCode)', color: 'warning' })
   else if (effort) {
-    const text = ` (${EFFORT_NAME[effort] ?? effort})`
+    const text = ` (${STRINGS[lang].effort[effort] ?? effort})`
     segs.push(effort === 'xhigh' || effort === 'max' ? { text, color: 'warning' } : { text, dim: true })
   }
   return segs
@@ -575,7 +577,7 @@ export function layout(
       })
     }
     if (c.showLastTurn && turn?.ctxDelta) info.push({ segs: [{ text: t.ctxGrew(signed(turn.ctxDelta)), dim: true }], rank: 5 })
-    if (act?.model) info.push({ segs: modelSegs(act.model, act.effort, act.ultracode), rank: 6 })
+    if (act?.model) info.push({ segs: modelSegs(act.model, act.effort, act.ultracode, c.lang), rank: 6 })
 
     const other = out.other
     if (c.showSession) {

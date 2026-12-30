@@ -81,7 +81,7 @@ test('layout: context, limits and the rest, a line each, in Chinese and English'
   }
   const zh: Config = { ...DEFAULTS, lang: 'zh' }
   expect(layoutText(layout(s, zh, null, act, turn))).toEqual([
-    '上下文 ███░░░░░ 42% · 已用 84k / 200k · 距自动压缩 236k · 上一轮 +19k · Opus 5.5 (High)',
+    '上下文 ███░░░░░ 42% · 已用 84k / 200k · 距自动压缩 236k · 上一轮 +19k · Opus 5.5 (高)',
     '5小时额度 ███████░ 83% 2小时5分后重置   本周额度 █████░░░ 61%',
     '会话 33分钟 · 2轮对话 · 缓存命中 90%（剩 47分钟） · 上一轮 2分24秒',
   ])
@@ -104,21 +104,24 @@ test('layout: context, limits and the rest, a line each, in Chinese and English'
   expect(cache?.segs[1]).toEqual({ text: '（剩 3分钟）', color: 'warning' })
   expect(tokens(950)).toBe('950')
   // The model in its family's colour; effort yellow at xhigh and max.
-  expect(modelSegs('Opus 5.5', 'high')).toEqual([{ text: 'Opus 5.5', color: 'claude' }, { text: ' (High)', dim: true }])
-  expect(modelSegs('Fable 5.2', 'xhigh')).toEqual([{ text: 'Fable 5.2', color: 'merged' }, { text: ' (XHigh)', color: 'warning' }])
-  expect(modelSegs('Opus 5.5', 'xhigh', true)).toEqual([{ text: 'Opus 5.5', color: 'claude' }, { text: ' (UltraCode)', color: 'warning' }])
+  expect(modelSegs('Opus 5.5', 'high', false, 'en')).toEqual([{ text: 'Opus 5.5', color: 'claude' }, { text: ' (High)', dim: true }])
+  expect(modelSegs('Fable 5.2', 'xhigh', false, 'en')).toEqual([{ text: 'Fable 5.2', color: 'merged' }, { text: ' (XHigh)', color: 'warning' }])
+  expect(modelSegs('Opus 5.5', 'xhigh', true, 'en')).toEqual([{ text: 'Opus 5.5', color: 'claude' }, { text: ' (UltraCode)', color: 'warning' }])
   expect([98, 50, 49, 20, 19].map(n => speedColor(n, DEFAULTS))).toEqual(['success', 'success', 'warning', 'warning', 'error'])
+  expect(['low', 'medium', 'high', 'xhigh', 'max', 'new'].map(x => modelSegs('Opus 5.5', x, false, 'zh')[1]?.text)).toEqual([
+    ' (低)', ' (中)', ' (高)', ' (超高)', ' (最高)', ' (new)',
+  ])
   // An id without a label reads, and is coloured, like the others.
-  expect(modelSegs('claude-opus-5-6', 'medium')).toEqual([{ text: 'Opus 5.6', color: 'claude' }, { text: ' (Medium)', dim: true }])
-  expect(modelSegs('claude-sonnet-5[1m]', undefined)).toEqual([{ text: 'Sonnet 5', color: 'suggestion' }])
-  expect(modelSegs('claude-haiku-4-5-20251001', undefined)).toEqual([{ text: 'Haiku 4.5', color: 'ide' }])
+  expect(modelSegs('claude-opus-5-6', 'medium', false, 'en')).toEqual([{ text: 'Opus 5.6', color: 'claude' }, { text: ' (Medium)', dim: true }])
+  expect(modelSegs('claude-sonnet-5[1m]', undefined, false, 'en')).toEqual([{ text: 'Sonnet 5', color: 'suggestion' }])
+  expect(modelSegs('claude-haiku-4-5-20251001', undefined, false, 'en')).toEqual([{ text: 'Haiku 4.5', color: 'ide' }])
   // Bedrock's and Vertex's names, and a family not known here.
   expect(modelName('us.anthropic.claude-opus-5-6-v1:0')).toBe('Opus 5.6')
   expect(modelName('anthropic.claude-sonnet-4-5-20250929-v1:0')).toBe('Sonnet 4.5')
   expect(modelName('claude-opus-4-1@20250805')).toBe('Opus 4.1')
-  expect(modelSegs('claude-newfamily-6', undefined)).toEqual([{ text: 'Newfamily 6', dim: true }])
+  expect(modelSegs('claude-newfamily-6', undefined, false, 'en')).toEqual([{ text: 'Newfamily 6', dim: true }])
   expect(modelName('my-gateway/some-model')).toBe('my-gateway/some-model')
-  expect(modelSegs('claude-custom', undefined)).toEqual([{ text: 'claude-custom', dim: true }])
+  expect(modelSegs('claude-custom', undefined, false, 'en')).toEqual([{ text: 'claude-custom', dim: true }])
   expect(tokens(1_250_000)).toBe('1.3M')
 })
 

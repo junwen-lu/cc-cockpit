@@ -18,7 +18,7 @@ Session 33m · 2 turns · cache hits 99% · last turn 2m24s
 In Chinese (by default it follows Claude Code's own language; switch any time with `/gauge-lang`):
 
 ```
-上下文 ██████░░ 72% · 已用 286k / 400k · 距自动压缩 81k · 已压缩1次 · Opus 5.6 (High)
+上下文 ██████░░ 72% · 已用 286k / 400k · 距自动压缩 81k · 已压缩1次 · Opus 5.6 (高)
 5小时额度 ▒▒▒░░░░░ 5%   本周额度 ██████▒░ 72%   Fable本周 ███████░ 89.5% 约17小时后用完 · 1天后重置
 会话 33分钟 · 2轮对话 · 缓存命中 99% · 上一轮 2分24秒
 ```
@@ -113,6 +113,34 @@ again. The choice is kept across sessions and outranks the `language` setting.
 Type **`/gauge`** for the details: context tokens by category, each window's reset time,
 the prompt cache's TTL, last miss cause and session hit rate, and the cost estimate.
 
+Type **`/gauge-history`** for what the last 7 days cost, by day, project and model:
+
+```
+By day
+12-28  Mon    ■■■■         $8.20  ↑in 410k ↓out 62k   cache hits 93%
+12-29  Tue    ■■■■■■■■■■  $21.35  ↑in 1.1M ↓out 148k  cache hits 95%
+12-30  Today  ■■■■■■      $12.40  ↑in 620k ↓out 88k   cache hits 91%
+
+By project
+web  $30.10  72%  ↑in 1.5M ↓out 210k  cache hits 95%
+api  $11.85  28%  ↑in 630k ↓out 88k   cache hits 90%
+
+By model
+Opus 5.6   $41.10  98%  ↑in 1.7M ↓out 270k  cache hits 94%
+Haiku 5.5   $0.85   2%  ↑in 430k ↓out 28k   cache hits 81%
+```
+
+- `/gauge-history 30` shows more days (up to 90, which is how long they are kept);
+  `/gauge-history clear` erases them.
+- All your sessions on this machine count, `claude -p` and subagents included, from when the mod was
+  installed: earlier use is not known to it. A git worktree counts as its repository.
+- `cache hits` is the share of input read from the prompt cache, which costs far less; above the lists, the total
+  with the tokens read, written and uncached. A model or project with a low share is a place to save.
+- The cost is Claude Code's own estimate, as in `/cost`, and not your bill: usage inside a subscription is not billed.
+  It includes the small requests Claude Code makes for itself in the background; the tokens and cache hits are the
+  conversation's and its subagents' alone, so `/cost` shows somewhat more tokens.
+- It is kept on your machine only. Turn it off with `history`.
+
 ## Where the figures come from
 
 Context, the 5-hour and 7-day windows, the cache and the cost come from Claude Code itself
@@ -165,6 +193,7 @@ Set these in `/config` (or when installing):
 | `costWarn` | 0.5 | a turn's cost from this is yellow, $ |
 | `costCritical` | 2 | a turn's cost from this is red, $ |
 | `costReason` | true | say why a turn cost much |
+| `history` | true | keep each day's cost and tokens for `/gauge-history`, on this machine only |
 | `showSession` | true | session details on the last line |
 | `showLastTurn` | true | what the last turn added and took |
 | `turnFooter` | true | cost, output speed, tokens and a ⧉ copy button on each turn's end line |

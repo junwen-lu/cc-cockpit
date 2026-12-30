@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.14.0 — 2026-12-30
+
+- `/gauge-history` shows what the last 7 days cost, by day, project and model, each with its
+  tokens and cache hit rate, over all your sessions;
+  `/gauge-history 30` shows more days, `/gauge-history clear` erases them. It is recorded from this version on,
+  on your machine only, for 90 days. Turn it off with `history`.
+- In Chinese the effort reads `Opus 5.6 (高)`: 低, 中, 高, 超高 and 最高 for Low to Max.
+- `SECURITY.md` says how to report a security problem privately, and what the plugin can reach.
+
 ## 0.13.2 — 2026-12-30
 
 - With `NO_COLOR` set the bars are `██████▒░`: in 0.13.1 all their cells looked alike.

@@ -22,6 +22,7 @@ the type check runs only on your machine, so run it before a pull request.
 | `hooks/format.ts` | figures to text: gauges, colours, fitting a width, forecasts, `/gauge` |
 | `hooks/i18n.ts` | every word shown, by language |
 | `hooks/why.ts` | why a turn cost what it did |
+| `hooks/history.ts` | the days kept, and the `/gauge-history` report |
 | `hooks/account.ts` | the usage endpoint's answer, and whose limits it is |
 | `types/index.d.ts` | the state the mod keeps |
 | `.claude-plugin/plugin.json` | the manifest and the settings |
