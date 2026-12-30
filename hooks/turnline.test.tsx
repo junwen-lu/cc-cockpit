@@ -193,7 +193,7 @@ test('a switch of model or effort shows at once, before any request', async ($, 
 
 test("a turn's end line shows its output speed: tokens over request time, tools and subagents left out", async ($, on) => {
   let now = NOW
-  let usage = { output_tokens: 0 }
+  let usage = { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 0 }
   let took = 0
   on('clock.now', () => ({ value: now }))
   on('clock.after', () => ({ value: undefined }))
@@ -209,7 +209,7 @@ test("a turn's end line shows its output speed: tokens over request time, tools 
     return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage } as never
   })
   const step = async (turnId: string, tokens: number, ms: number, agentId?: string) => {
-    usage = { output_tokens: tokens }
+    usage = { input_tokens: 10, cache_creation_input_tokens: 1000, cache_read_input_tokens: 200_000, output_tokens: tokens }
     took = ms
     const it = $.turn.step({ turnId, index: 0, model: 'claude-opus-5-6', messageCount: 1, agentId } as never)
     for await (const _ of it as AsyncIterable<unknown>) void _
@@ -232,7 +232,10 @@ test("a turn's end line shows its output speed: tokens over request time, tools 
   // Drawn before the turn is recorded, then after.
   expect(await line(now - NOW)).toContain('100 tok/s')
   await done('t1', 69_000)
-  expect(await line(69_000)).toContain('avg 100 tok/s')
+  const full = await line(69_000)
+  expect(full).toContain('avg 100 tok/s')
+  // New input and output, the subagent's too; what the cache held is left out.
+  expect(full).toContain('↑in 3.0k ↓out 5.8k')
 
   // Too few tokens to judge by: its own speed, in grey; the line before keeps its own.
   now += 60_000
@@ -245,6 +248,7 @@ test("a turn's end line shows its output speed: tokens over request time, tools 
   expect(short).toContain('/copy')
   expect(short).toContain('3 tok/s')
   expect(short).not.toContain('error')
+  expect(short).toContain('↑in 1.0k ↓out 4')
   expect(short).not.toContain('avg') // one request is no average
   expect(await line(69_000)).toContain('100 tok/s')
 })

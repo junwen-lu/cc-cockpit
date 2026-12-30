@@ -69,11 +69,14 @@ export type Turn = {
  */
 export type Speed = { tps: number; isShort?: boolean }
 
+/** Tokens used: input the cache did not hold (fresh and written to it), and output. */
+export type Used = { input: number; output: number }
+
 /**
  * A main-loop turn that ended, for its end line: what it cost, its speed (`isAverage`
- * when over several requests) and its answer.
+ * when over several requests), the tokens it used, subagents' too, and its answer.
  */
-export type Ended = { durationMs: number; usd?: number; answer: string; isAverage?: boolean } & Partial<Speed>
+export type Ended = { durationMs: number; usd?: number; answer: string; isAverage?: boolean; used?: Used } & Partial<Speed>
 
 declare module 'claude-code' {
   interface PluginState {

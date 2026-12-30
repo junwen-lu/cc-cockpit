@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionUsage, Timer } from 'claude-code'
 
-import type { Ended, Snapshot, Speed, Turn, View } from '../types'
+import type { Ended, Snapshot, Speed, Turn, Used, View } from '../types'
 import { parseAccount, tokenFrom, USAGE_URL } from './account'
 import { nextLang, pickLang, STRINGS, type Lang } from './i18n'
 import {
@@ -22,6 +22,7 @@ import {
   record,
   SEP,
   snapshot,
+  tokens as tokenText,
   speedSeg,
   usdColor,
   usdText,
@@ -299,8 +300,22 @@ async function countCompaction($: EngineInterface): Promise<void> {
   await update($, activity, a => ({ ...a, compactions: (a.compactions ?? 0) + 1 }))
 }
 
-/** When the latest prompt was sent, and the session's cost then. */
-let turnStart: { at: number; usd?: number } | undefined
+/** Tokens used by every request seen, subagents' included, as the session's cost is. */
+let used: Used = { input: 0, output: 0 }
+
+function countUsed(u: { input_tokens: number; cache_creation_input_tokens: number; output_tokens: number } | null): void {
+  if (!u) return
+  used = {
+    input: used.input + (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0),
+    output: used.output + (u.output_tokens || 0),
+  }
+}
+
+/** When the latest prompt was sent, and the session's cost and tokens then. */
+let turnStart: { at: number; usd?: number; used: Used } | undefined
+
+const usedSince = (from: Used): Used | undefined =>
+  used.output > from.output ? { input: used.input - from.input, output: used.output - from.output } : undefined
 
 /**
  * The turn that just ended, read afresh: for an end line drawn before
@@ -317,7 +332,7 @@ async function turnNow($: EngineInterface, durationMs: number): Promise<Ended | 
   const u = await $.session.usage()
   const usd = turnStart.usd !== undefined && u.cost?.usd !== undefined ? u.cost.usd - turnStart.usd : undefined
   // A turn that sent no request leaves the turn before's figures here.
-  return { durationMs, usd, answer, ...(speed && speed.at >= turnStart.at ? turnSpeed(speed) : undefined) }
+  return { durationMs, usd, answer, used: usedSince(turnStart.used), ...(speed && speed.at >= turnStart.at ? turnSpeed(speed) : undefined) }
 }
 
 export const register: Register = (on, options) => {
@@ -387,7 +402,7 @@ export const register: Register = (on, options) => {
 
   on('prompt.submit', async ($, e, next) => {
     const s = await read($, snap)
-    turnStart = { at: await $.clock.now(), usd: s?.usd }
+    turnStart = { at: await $.clock.now(), usd: s?.usd, used }
     base = {
       ctxTokens: s?.ctxTokens,
       usd: s?.usd,
@@ -412,7 +427,11 @@ export const register: Register = (on, options) => {
         a.effort === effort && !!a.ultracode === ultracode ? a : { ...a, effort, ultracode },
       ).catch(() => undefined)
     }
-    if (e.agentId !== undefined) return yield* next(e)
+    if (e.agentId !== undefined) {
+      const result = yield* next(e)
+      countUsed(result.usage)
+      return result
+    }
     const sentAt = await $.clock.now()
     unclaimed = undefined
     if (claimedLate.size > 0) {
@@ -422,6 +441,7 @@ export const register: Register = (on, options) => {
         .catch(() => undefined)
     }
     const result = yield* next(e)
+    countUsed(result.usage)
     const took = (await $.clock.now()) - sentAt
     const tokens = result.usage?.output_tokens ?? 0
     if (tokens > 0 && took > 0) {
@@ -462,14 +482,14 @@ export const register: Register = (on, options) => {
 
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
-    const used = e.usage
-    if (used) {
+    const sum = e.usage
+    if (sum) {
       await update($, activity, a => ({
         ...a,
         input: {
-          fresh: a.input.fresh + used.input_tokens,
-          cacheRead: a.input.cacheRead + used.cache_read_input_tokens,
-          cacheWrite: a.input.cacheWrite + used.cache_creation_input_tokens,
+          fresh: a.input.fresh + sum.input_tokens,
+          cacheRead: a.input.cacheRead + sum.cache_read_input_tokens,
+          cacheWrite: a.input.cacheWrite + sum.cache_creation_input_tokens,
         },
       }))
     }
@@ -478,7 +498,7 @@ export const register: Register = (on, options) => {
     // Before anything slow: the turn's end line may be drawing now.
     const spent = turnStart?.usd !== undefined && u.cost?.usd !== undefined ? u.cost.usd - turnStart.usd : undefined
     const ran = speed?.turnId === e.turnId ? turnSpeed(speed) : undefined
-    await update($, ended, list => [...list, { durationMs: e.durationMs, usd: spent, answer: e.answer, ...ran }].slice(-ENDED_KEEP))
+    await update($, ended, list => [...list, { durationMs: e.durationMs, usd: spent, answer: e.answer, used: turnStart && usedSince(turnStart.used), ...ran }].slice(-ENDED_KEEP))
     const b = u.context.breakdown
     await update($, activity, a => ({
       ...a,
@@ -596,7 +616,12 @@ export const register: Register = (on, options) => {
           {usd !== undefined && ran && <Text dimColor>{SEP}</Text>}
           {ran && turn.isAverage && <Text dimColor>{t.average}</Text>}
           {ran && (ran.color ? <Text color={ran.color}>{ran.text}</Text> : <Text dimColor>{ran.text}</Text>)}
-          {(usd !== undefined || ran) && answer && <Text>{'     '}</Text>}
+          {turn.used && (
+            <Text dimColor>
+              {usd !== undefined || ran ? SEP : ''}↑in {tokenText(turn.used.input)} ↓out {tokenText(turn.used.output)}
+            </Text>
+          )}
+          {(usd !== undefined || ran || turn.used) && answer && <Text>{'     '}</Text>}
           {answer && isClickable && (
             <Button
               key={`copy:${turn.durationMs}`}

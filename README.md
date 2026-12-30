@@ -51,17 +51,20 @@ forecasts, then the bars go; on the last line the last turn and the turn count.
 
 ## Turn end line
 
-Under each turn's end line, what the turn cost, its output speed and a copy button:
+Under each turn's end line, what the turn cost, its output speed, the tokens it used and a copy button:
 
 ```
 ✻ Baked for 1m 8s
-  cost: $0.42 · avg 98 tok/s     ⧉
+  cost: $0.42 · avg 98 tok/s · ↑in 9.1k ↓out 5.3k     ⧉
 ```
 
 - **Speed**: the turn's output tokens over its requests' time, the wait for the first token
   included, tools and subagents not (`avg` when it made several requests, those that only call
   tools count too); green from 50, yellow from 20, red below. Grey when
   the turn wrote under 100 tokens: the wait is then most of the time, and the figure says little.
+- **Tokens**: ↑ is new input (what the cache did not hold), ↓ is output, subagents' included. Input
+  read from the cache is left out: it is cheap, and the whole conversation counts again at every
+  request. A large ↑ on a small question usually means the cache had expired.
 - **Each reply** in a turn has its own speed on the line under it, that of the request that wrote
   it. Requests that only call tools have no text to put it under, and a turn with a
   single reply shows its speed on the end line only. Turn it off with `replySpeed`.
@@ -127,7 +130,7 @@ Set these in `/config` (or when installing):
 | `refreshSeconds` | 30 | countdown refresh between turns |
 | `showSession` | true | session details on the last line |
 | `showLastTurn` | true | what the last turn added and took |
-| `turnFooter` | true | cost, output speed and a ⧉ copy button on each turn's end line |
+| `turnFooter` | true | cost, output speed, tokens and a ⧉ copy button on each turn's end line |
 | `replySpeed` | true | the output speed under each reply |
 
 ## Install

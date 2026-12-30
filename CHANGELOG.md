@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.11 — 2026-12-30
+
+- The end line shows the tokens a turn used, such as `↑in 9.1k ↓out 5.3k`: new input and output,
+  subagents' included. Input read from the cache is left out: it is cheap, and the whole
+  conversation counts again at every request.
+
 ## 0.12.10 — 2026-12-30
 
 - A turn with a single reply shows its speed on the end line only, not twice.
