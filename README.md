@@ -26,7 +26,9 @@ In Chinese (by default it follows Claude Code's own language; switch any time wi
   `autoCompactWindow` when it is smaller than the model's window), tokens used, how far until auto-compaction, what the
   last turn added, how many times this session has compacted (yellow from 3: early details may
   be lost), and the model in its family's colour with the effort it runs at, such as
-  `Opus 5.5 (High)` (`(UltraCode)` when that is on; yellow at XHigh, Max and UltraCode).
+  `Opus 5.5 (High)`, yellow at XHigh and Max. Both follow `/model` and `/effort` at once; an
+  effort picked for this session only shows from the next request. `(UltraCode)` shows when the
+  `ultracode` setting is on (`--settings`); mods cannot see it when toggled in the `/effort` picker.
 - **Limits line**: your subscription's 5-hour and weekly windows, and per-model weekly limits such
   as **Fable** when your subscription has them. A limit shows when it resets only once it needs
   attention (yellow at 80%, red at 95%), or when at its pace it will **run out before it resets**:

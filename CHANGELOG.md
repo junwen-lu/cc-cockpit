@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.5 — 2026-12-30
+
+- The model and effort follow `/model`, `/config` and `/effort` at once instead of at the next
+  request, and show from the start of a session. A `CLAUDE_CODE_EFFORT_LEVEL` pin is respected.
+- Known limits: an effort picked for this session only shows from the next request, and
+  UltraCode toggled in the `/effort` picker is not visible to mods.
+
 ## 0.12.4 — 2026-12-30
 
 - The model on the context line is coloured by family (Opus, Fable, Sonnet, Haiku) and followed

@@ -134,3 +134,55 @@ for (const ultracode of [false, true]) test(`the model line shows the main threa
   expect(drawn).not.toContain('Low')
   await ui.unmount()
 })
+
+test('a switch of model or effort shows at once, before any request', async ($, on) => {
+  let id = 'claude-opus-5-5'
+  let label = 'Opus 5.5'
+  let pin: string | undefined
+  const settings: Record<string, unknown> = { effortLevel: 'high', modelSettings: { 'claude-opus-5-5': { effortLevel: 'xhigh' } } }
+  on('clock.now', () => ({ value: NOW }))
+  on('clock.after', () => ({ value: undefined }))
+  on('session.model', () => ({ value: id }))
+  on('env.get', (_, e) => ({ value: e.name === 'CLAUDE_CODE_EFFORT_LEVEL' ? pin : undefined }) as never)
+  on('settings.read', () => ({ value: settings }) as never)
+  on('session.usage', () => ({
+    value: {
+      context: { window: 400_000, tokens: 100_000, percent: 25, breakdown: { modelLabel: label, rawMaxTokens: 400_000, isAutoCompactEnabled: false } },
+      rateLimits: [],
+      startedAt: NOW,
+    } as never,
+  }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  on('command.run', () => ({ text: '' }))
+  on('config.set', (_, e) => ({ value: e.value }) as never)
+  const run = (command: string, args = '') =>
+    $.command.run({ command, args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 } })
+  const drawn = async () => {
+    const ui = await $.ui.mount({ plugin: 'usage-gauge', surface: 'terminal', component: 'PromptHint', props: { isDraft: false, isWorking: false, hint: '' } })
+    const text = JSON.stringify(await ui.find({ type: 'Box' }))
+    await ui.unmount()
+    return text
+  }
+
+  await $.session.measure({ context: { window: 400_000, tokens: 100_000, percent: 25 }, rateLimits: [], changed: ['context'] })
+  await run('model', 'opus')
+  expect(await drawn()).toContain('Opus 5.5 (XHigh)')
+  await run('effort', 'low')
+  expect(await drawn()).toContain('Opus 5.5 (Low)')
+
+  // /model: the new model's label and the effort saved for it (here the default).
+  id = 'claude-sonnet-5-5'
+  label = 'Sonnet 5.5'
+  await run('model', 'sonnet')
+  expect(await drawn()).toContain('Sonnet 5.5 (High)')
+
+  // The picker: what it saved for the model.
+  settings.modelSettings = { 'claude-sonnet-5-5': { effortLevel: 'medium' } }
+  await run('effort')
+  expect(await drawn()).toContain('Sonnet 5.5 (Medium)')
+
+  // The environment's pin wins over what /effort names.
+  pin = 'max'
+  await run('effort', 'low')
+  expect(await drawn()).toContain('Sonnet 5.5 (Max)')
+})

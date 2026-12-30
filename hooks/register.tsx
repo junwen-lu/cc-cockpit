@@ -122,7 +122,50 @@ async function announceReset($: EngineInterface, name: string): Promise<void> {
 }
 
 async function refresh($: EngineInterface, mode: Mode): Promise<void> {
+  // A model switched by a path no hook hears (a shortcut, a picker) shows here.
+  if ((await $.session.model().catch(() => modelId)) !== modelId) return syncModel($)
   await take($, await $.session.usage(), mode)
+}
+
+const LEVELS = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
+const level = (v: unknown): string | undefined => (typeof v === 'string' && LEVELS.has(v) ? v : undefined)
+// The main loop's model id, as last read.
+let modelId: string | undefined
+
+/**
+ * The effort the session will run at, before a request says: the
+ * CLAUDE_CODE_EFFORT_LEVEL pin, else the level /effort saved for the model, else
+ * the default. A level chosen for this session only is not saved anywhere: the
+ * next request's (turn.step) puts that right.
+ */
+async function savedEffort($: EngineInterface, id: string | undefined): Promise<string | undefined> {
+  const pinned = level(await $.env.get('CLAUDE_CODE_EFFORT_LEVEL').catch(() => undefined))
+  if (pinned) return pinned
+  const per = (await $.settings.read({ key: 'modelSettings' }).catch(() => undefined)) as
+    | Record<string, { effortLevel?: unknown } | undefined>
+    | undefined
+  return level(id ? per?.[id]?.effortLevel : undefined) ?? level(await $.settings.read({ key: 'effortLevel' }).catch(() => undefined))
+}
+
+const ultracodeOn = async ($: EngineInterface): Promise<boolean> =>
+  (await $.settings.read({ key: 'ultracode' }).catch(() => undefined)) === true
+
+/** After a model switch: its label, window, compaction point and effort, before any request. */
+async function syncModel($: EngineInterface): Promise<void> {
+  modelId = await $.session.model().catch(() => undefined)
+  const u = await $.session.usage({ breakdown: 'summary' })
+  const b = u.context.breakdown
+  const effort = await savedEffort($, modelId)
+  const ultracode = await ultracodeOn($)
+  await update($, activity, a => ({
+    ...a,
+    model: b?.modelLabel ?? a.model,
+    window: b?.rawMaxTokens ?? a.window,
+    compactAt: b ? (b.isAutoCompactEnabled ? b.autoCompactThreshold : undefined) : a.compactAt,
+    effort,
+    ultracode,
+  }))
+  await take($, u, 'quiet')
 }
 
 async function countAgents($: EngineInterface): Promise<void> {
@@ -274,6 +317,11 @@ export const register: Register = (on, options) => {
         model: a.model ?? b.modelLabel,
       }))
     }
+    // The effort before the first request says it.
+    modelId = await $.session.model().catch(() => undefined)
+    const effort = await savedEffort($, modelId)
+    const ultracode = await ultracodeOn($)
+    await update($, activity, a => ({ ...a, effort: a.effort ?? effort, ultracode }))
     await take($, first, 'seed')
     // Seed per-model warnings too, so a reload does not repeat them.
     await fetchAccount($, true).catch(() => undefined)
@@ -309,13 +357,35 @@ export const register: Register = (on, options) => {
   on('turn.step', async function* ($, e, next) {
     if (e.agentId === undefined) {
       const effort = e.effort === undefined ? undefined : String(e.effort)
-      // Ultracode is a session setting, not an effort level: its requests carry xhigh.
-      const ultracode = (await $.settings.read({ key: 'ultracode' }).catch(() => undefined)) === true
+      // Ultracode is a setting, not an effort level: requests do not carry it.
+      const ultracode = await ultracodeOn($)
       await update($, activity, a =>
         a.effort === effort && !!a.ultracode === ultracode ? a : { ...a, effort, ultracode },
       ).catch(() => undefined)
     }
     return yield* next(e)
+  })
+
+  // /model and /config: show the new model at once, not at the next request.
+  on('command.run', { command: 'model' }, async ($, e, next) => {
+    const result = await next(e)
+    await syncModel($).catch(() => undefined)
+    return result
+  })
+  on('config.set', async ($, e, next) => {
+    const result = await next(e)
+    if (e.key === 'model') await syncModel($).catch(() => undefined)
+    return result
+  })
+  // /effort: a level named (unless the environment pins one), else what the picker saved.
+  on('command.run', { command: 'effort' }, async ($, e, next) => {
+    const result = await next(e)
+    const named = level(e.args.trim().toLowerCase())
+    const pinned = level(await $.env.get('CLAUDE_CODE_EFFORT_LEVEL').catch(() => undefined))
+    const effort = pinned ?? named ?? (await savedEffort($, modelId))
+    const ultracode = await ultracodeOn($)
+    await update($, activity, a => ({ ...a, effort, ultracode })).catch(() => undefined)
+    return result
   })
 
   on('turn.complete', async ($, e, next) => {

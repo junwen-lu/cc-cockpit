@@ -1,6 +1,6 @@
 {
   "name": "usage-gauge",
-  "version": "0.12.4",
+  "version": "0.12.5",
   "license": "MIT",
   "description": "Colored usage rows under the prompt: context window, 5-hour, 7-day and per-model (Fable) limits, session activity, prompt cache lifetime and hit rate, and what the last turn cost; warnings near the limits, /gauge for details and /gauge-view to switch views.",
   "author": {
