@@ -1,0 +1,130 @@
+# usage-gauge
+
+[English](README.md) | 简体中文
+
+一个 Claude Code mod：在输入框下方的提示行下面，用三行显示 Claude 的用量：上下文、额度，以及其他会话信息。
+
+![usage-gauge 显示在 Claude Code 输入框下方](docs/screenshot.png)
+
+```
+上下文 ▰▰▰▰▱ 72% · 已用 286k / 400k · 距自动压缩 81k · 已压缩1次 · Opus 5.5
+5小时额度 ▱▱▱▱▱ 5%   本周额度 ▰▰▰▰▱ 72%   Fable本周 ▰▰▰▰▱ 89.5% 约17小时后用完 · 1天后重置
+会话 33分钟 · 2轮对话 · 缓存命中 99% · 上一轮 2分24秒
+```
+
+显示语言默认跟随 Claude Code 的语言设置，也可以用 `language` 设置项固定为中文或英文。
+
+- **上下文行**：
+  - 上下文窗口用了多少。算法和 `/context` 一致：如果设置了 `autoCompactWindow`，且它比模型窗口小，就按它算。
+  - 已用 token 数。
+  - 距离自动压缩还差多少。
+  - 上一轮对话增加了多少。
+  - 本会话已压缩几次。达到 3 次会变黄，提醒你早期内容可能已丢失。
+  - 当前模型。
+- **额度行**：
+  - 订阅的 5 小时额度和本周额度。
+  - 按模型计的每周额度，例如 **Fable**（订阅里有才显示）。
+  - 重置时间只在需要注意时显示：用到 80% 变黄、95% 变红，或者按当前速度**会在重置前用完**。
+  - 速度优先按最近两小时计算；不足两小时则按本周期内的平均速度。
+- **其他行**（灰色）：
+  - 会话时长和对话轮数。
+  - 正在运行的后台任务数。
+  - 提示缓存命中率；缓存过期时显示"缓存已过期"。
+  - 按 token 计费时的预估费用。
+  - 上一轮耗时。
+
+除了进度条，其余内容都是灰色，只有需要注意的数字才会变色。进度条平时是绿色，超过警告阈值变黄，超过严重阈值变红。
+
+## 窄窗口
+
+每一行都会按终端宽度收缩，不会折行。窗口变窄时，先去掉最不重要的内容：
+
+- **上下文行**：先去掉模型名，再去掉上一轮增量，最后去掉压缩相关信息。
+- **额度行**：
+  1. 名称换成短名（`5小时`、`本周`、`Fable`）。
+  2. 有用完预测的额度只保留预测，不显示重置时间。
+  3. 去掉进度条。
+- **其他行**：先去掉上一轮耗时，再去掉对话轮数。
+
+## 提醒
+
+- **额度恢复**：一个到达严重阈值的额度重置后，会弹出系统通知。等额度时不用一直盯着终端。
+- **弹窗提醒**：以下情况各提醒一次：
+  - 额度超过警告阈值或严重阈值。
+  - 上下文超过阈值，同时提示可以 `/compact`。
+  - 会话空闲、提示缓存即将过期之前。
+
+## 命令
+
+- **`/gauge-view`**：切换显示方式。
+  - 不带参数时依次切换：**完整显示** → **只显示额度**（只有额度那一行）→ **关闭**。
+  - 也可以直接指定，例如 `/gauge-view limits`。
+  - 选择会跨会话保留；Claude 正在回答时也能切换。
+- **`/gauge`**：查看详情，包括：
+  - 上下文各部分的 token 占用。
+  - 各额度的重置时间。
+  - 提示缓存的有效期、上次未命中的原因和本会话命中率。
+  - 预估费用。
+
+## 数据来源
+
+上下文、5 小时和 7 天额度、缓存和费用，都来自 Claude Code 本身（`$.session.usage()` 和 `session.measure` 事件）。
+
+Fable 这类按模型计的每周额度，Claude Code 不提供给 mod。所以本插件会调用 Claude Code 的 `/usage` 所用的同一个接口（`api.anthropic.com/api/oauth/usage`）：
+
+- **读取登录令牌**：从你本机读取 Claude Code 的登录令牌，位置是 macOS 钥匙串里的 `Claude Code-credentials`，或 `~/.claude/.credentials.json`。
+- **只发给官方接口**：令牌只发送到 `api.anthropic.com`。
+- **请求频率**：每轮对话结束后最多每分钟一次，其余时间每 5 分钟一次。
+- **接口失效时**：这个接口没有公开文档，可能会变。请求失败时，按模型计的额度直接不显示，不影响其他功能。
+- **关闭**：把 `modelLimits` 设置为 `false`。
+
+## 设置
+
+在 `/config` 里修改（安装时也可以设置）：
+
+| 设置项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `limitWarn` | 80 | 额度警告阈值，% |
+| `limitCritical` | 95 | 额度严重阈值，% |
+| `contextWarn` | 85 | 上下文警告阈值，% |
+| `modelLimits` | true | 显示按模型计的每周额度（会读取本机登录令牌，见上文） |
+| `cacheWarnSeconds` | 60 | 缓存过期前多少秒提醒；0 表示关闭 |
+| `toasts` | true | 显示弹窗提醒 |
+| `resetNotify` | true | 到达严重阈值的额度重置后发系统通知 |
+| `showCost` | auto | `auto`（仅按 token 计费时显示）、`always`、`never` |
+| `barWidth` | 5 | 进度条格数；0 表示只显示百分比 |
+| `barStyle` | shade | `shade` ▰▱、`block` █、`line` ━、`dots` ●○ |
+| `language` | auto | `auto`（跟随 Claude Code 语言，其次是系统区域设置）、`zh`、`en` |
+| `refreshSeconds` | 30 | 两轮对话之间倒计时的刷新间隔（秒） |
+| `showSession` | true | 在最后一行显示会话信息 |
+| `showLastTurn` | true | 显示上一轮的增量和耗时 |
+
+## 安装
+
+在 Claude Code 终端会话的输入框里运行：
+
+```
+/plugin install usage-gauge --marketplace junwen-lu/usage-gauge
+```
+
+提示是否添加 marketplace 时输入 `y`，然后选择安装范围（第一个是用户范围）。
+
+也可以在命令行里安装：
+
+```
+claude plugin install usage-gauge --marketplace junwen-lu/usage-gauge
+```
+
+桌面版里，点输入框旁边的 +，进入 Plugins，用 `junwen-lu/usage-gauge` 添加 marketplace，然后添加插件。
+
+## 开发
+
+```
+claude --plugin-dir ./
+claude plugin validate .
+claude plugin test .
+```
+
+## 许可证
+
+MIT
