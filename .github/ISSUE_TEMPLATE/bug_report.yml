@@ -17,7 +17,7 @@ body:
     attributes:
       label: Versions
       description: From `claude --version` and `claude plugin list`
-      placeholder: Claude Code 2.1.346, usage-gauge 0.12.12
+      placeholder: Claude Code 2.1.346, cc-cockpit 0.12.12
     validations:
       required: true
   - type: input

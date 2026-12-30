@@ -1,6 +1,10 @@
 import { expect, test } from 'claude-code/testing'
 
-import { cells, DEFAULTS, layout, layoutText, record, runsOutIn, snapshot, type Config } from './format'
+import { DEFAULTS, type Config } from './config'
+import { snapshot } from './figures'
+import { record, runsOutIn } from './forecast'
+import { layout, layoutText } from './layout'
+import { cells } from './text'
 import { nextLang, pickLang, span, spent } from './i18n'
 
 const NOW = Date.parse('2026-12-30T10:00:00Z')
@@ -87,7 +91,7 @@ test('compactions of the main conversation are counted, each once', async ($, on
   await $.session.append({ ...boundary, uuid: 'b2' })
 
   const ui = await $.ui.mount({
-    plugin: 'usage-gauge',
+    plugin: 'cc-cockpit',
     surface: 'terminal',
     component: 'PromptHint',
     props: { isDraft: false, isWorking: false, hint: '' },
@@ -121,7 +125,7 @@ test('the lines fit narrow windows (67 and 54 columns), footer indent included',
   )
   const a = { at: now, windows: [], models: [{ ...fable, percent: 89.5 }] }
   const act = { turns: 10, tools: 0, agents: 0, model: 'Opus 5.5', compactAt: 367_000, input: { fresh: 1, cacheRead: 99, cacheWrite: 0 } }
-  const turn = { durationMs: 8000, tools: 0, ctxDelta: 1300, limits: [] }
+  const turn = { durationMs: 8000, tools: 0, ctxDelta: 1300 }
   const zh: Config = { ...DEFAULTS, lang: 'zh' }
   const pace = { 'model:fable': { resetsAt: fable.resetsAt, points: [] } }
   for (const columns of [67, 54]) {

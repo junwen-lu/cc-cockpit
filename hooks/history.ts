@@ -1,5 +1,6 @@
-import { cells, hitRate, modelName, tokens } from './format'
+import { hitRate } from './figures'
 import { STRINGS, type Lang } from './i18n'
+import { cells, modelName, tokens } from './text'
 
 /**
  * Dollars and tokens. `input` is what the cache did not hold, `cacheWrite` the part of it

@@ -48,20 +48,17 @@ export type Activity = {
   compactions?: number
 }
 
-/** What the last main turn took. */
 /** Readings of each limit, by kind, for the run-out forecast: [time ms, percent]. */
 export type Pace = Record<string, { resetsAt?: string; points: [number, number][] }>
 
 /** Which rows show: all of them, the limits row alone, or none. */
 export type View = 'full' | 'limits' | 'off'
 
+/** What the last main turn took. */
 export type Turn = {
   durationMs: number
   tools: number
   ctxDelta?: number
-  usdDelta?: number
-  /** Each limit's change in points, by its label. */
-  limits: { label: string; delta: number }[]
   tokens?: { input: number; output: number; cacheRead: number; cacheWrite: number }
 }
 
@@ -95,7 +92,7 @@ export type Ended = { durationMs: number; line?: string; usd?: number; answer: s
 
 declare module 'claude-code' {
   interface PluginState {
-    'usage-gauge': {
+    'cc-cockpit': {
       snap: Shaped<Snapshot | null>
       account: Shaped<Account | null>
       activity: Shaped<Activity>

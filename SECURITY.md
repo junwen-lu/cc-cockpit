@@ -5,7 +5,7 @@
 ## Report a problem
 
 Please report security problems privately, not in a public issue:
-[open a private report](https://github.com/junwen-lu/usage-gauge/security/advisories/new)
+[open a private report](https://github.com/junwen-lu/cc-cockpit/security/advisories/new)
 (the repository's **Security** tab, then **Report a vulnerability**).
 
 Say which version you use, what happens and how to reproduce it. Never include a login token or the
@@ -24,14 +24,14 @@ Fixes go into the latest version only, so please check that it still happens the
   and view, and for `/gauge-history` each day's cost and tokens by project folder (its path) and model, for
   90 days; and the last reading of your limits (percentages and reset times). No prompts or answers. `/gauge-history clear` erases the history; set `history` to `false` and none is kept.
 
-The code for this is `readToken` and `fetchAccount` in [hooks/register.tsx](hooks/register.tsx) and
+The code for this is `readToken` and `fetchAccount` in [hooks/endpoint.ts](hooks/endpoint.ts) and
 [hooks/account.ts](hooks/account.ts). Anything that breaks one of these points is a security problem.
 
 ---
 
 ## 安全问题
 
-请私下报告，不要发公开 issue：[提交私密报告](https://github.com/junwen-lu/usage-gauge/security/advisories/new)
+请私下报告，不要发公开 issue：[提交私密报告](https://github.com/junwen-lu/cc-cockpit/security/advisories/new)
 （仓库的 **Security** 标签页，再点 **Report a vulnerability**）。
 
 请写明所用版本、现象和复现步骤。不要附上登录令牌或 `.credentials.json` 的内容，私密报告里也不要。

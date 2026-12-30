@@ -1,6 +1,11 @@
 import { expect, test } from 'claude-code/testing'
 
-import { barPieces, barText, evenPercent, cacheText, modelName, modelSegs, speedColor, usdColor, crossings, DEFAULTS, details, duration, gauges, hitRate, layout, layoutText, nextView, readConfig, snapshot, tokens, type Config, type Usage } from './format'
+import { DEFAULTS, readConfig, type Config } from './config'
+import { details } from './details'
+import { crossings, hitRate, snapshot, type Usage } from './figures'
+import { evenPercent } from './forecast'
+import { barPieces, barText, layout, layoutText, nextView } from './layout'
+import { modelName, modelSegs, speedColor, tokens, usdColor } from './text'
 
 const NOW = Date.parse('2026-12-30T10:00:00Z')
 
@@ -14,26 +19,13 @@ const sub: Usage = {
   promptCache: { isWarm: true, ttl: '1h', expiresAt: NOW + 47 * 60_000 },
 }
 
-test('gauges carry levels and reset countdowns', async () => {
-  const s = snapshot(sub, NOW, NOW - 42 * 60_000)
-  expect(gauges(s, DEFAULTS)).toEqual([
-    { label: 'ctx', percent: 42, level: 'ok' },
-    { label: '5h', percent: 83, level: 'warn', note: '↻2h05m' },
-    { label: '7d', percent: 61, level: 'ok', note: '↻3d4h' },
-  ])
-  expect(cacheText(s)).toBe('● 47m')
-})
-
-test('bars and durations', async () => {
+test('bars', async () => {
   expect(barText(42, 8, 'block')).toBe('███░░░░░')
   expect(barText(13, 8, 'block', 46)).toBe('█▒▒▒░░░░')
   expect(barText(42, 8, 'dots')).toBe('●●●○○○○○')
   expect(barText(13, 5, 'shade', 46)).toBe('▰▱▱▱▱')
   expect(barText(120, 4, 'block')).toBe('████')
   expect(barText(42, 0, 'block')).toBe('')
-  expect(duration(45_000)).toBe('45s')
-  expect(duration(12 * 60_000)).toBe('12m')
-  expect(duration(-1)).toBeUndefined()
 })
 
 test('config: user values, clamped, defaults filled in', async () => {
@@ -76,7 +68,6 @@ test('layout: context, limits and the rest, a line each, in Chinese and English'
     durationMs: 144_000,
     tools: 7,
     ctxDelta: 19_000,
-    limits: [],
     tokens: { input: 1200, output: 1800, cacheRead: 60_000, cacheWrite: 900 },
   }
   const zh: Config = { ...DEFAULTS, lang: 'zh' }
@@ -169,7 +160,7 @@ test('/gauge-view switches and remembers the view', async ($, on) => {
   expect(stored.view).toBe('limits')
 
   const ui = await $.ui.mount({
-    plugin: 'usage-gauge',
+    plugin: 'cc-cockpit',
     surface: 'terminal',
     component: 'PromptHint',
     props: { isDraft: false, isWorking: false, hint: '⏵⏵ bypass permissions on' },
@@ -190,7 +181,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await $.session.measure({ ...sub, changed: ['context', 'rateLimits'] })
 
     const ui = await $.ui.mount({
-      plugin: 'usage-gauge',
+      plugin: 'cc-cockpit',
       surface,
       component: 'PromptHint',
       props: { isDraft: false, isWorking: false, hint: '⏵⏵ bypass permissions on' },
@@ -212,7 +203,7 @@ for (const noColor of [undefined, '1']) {
     on('session.measure', (_, e) => ({ changed: e.changed }))
     await $.session.measure({ ...sub, changed: ['context', 'rateLimits'] })
     const ui = await $.ui.mount({
-      plugin: 'usage-gauge',
+      plugin: 'cc-cockpit',
       surface: 'terminal',
       component: 'PromptHint',
       props: { isDraft: false, isWorking: false, hint: '' },

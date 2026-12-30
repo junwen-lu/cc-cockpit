@@ -2,7 +2,9 @@ import type { On } from 'claude-code'
 import { expect, test, type Engine } from 'claude-code/testing'
 
 import { credentialsDir, parseAccount, tokenFrom, usesOwnBilling, mayAsk, readShared, waitAfter } from './account'
-import { DEFAULTS, crossings, gauges, snapshot } from './format'
+import type { Account } from '../types'
+import { DEFAULTS } from './config'
+import { allLimits, crossings, snapshot } from './figures'
 
 const NOW = Date.parse('2026-12-30T10:00:00Z')
 
@@ -62,18 +64,14 @@ test('Fable joins the gauges after the engine windows, and warns', async () => {
     NOW,
     NOW,
   )
-  expect(gauges(s, DEFAULTS, a).map(g => `${g.label} ${g.percent} ${g.level}`)).toEqual([
-    'ctx 10 ok',
-    '5h 5 ok',
-    'Fable 89.5 warn',
-  ])
+  expect(allLimits(s, a).map(l => `${l.label ?? l.kind} ${l.percent}`)).toEqual(['five_hour 5', 'Fable 89.5'])
   expect(crossings(s, DEFAULTS, a).map(c => c.text)).toEqual(['Claude Fable weekly limit at 89.5%, resets in 18h'])
 })
 
 test('before the engine reports, the account windows stand in', async () => {
   const a = parseAccount(BODY, NOW)
   const s = snapshot({ context: { window: 400_000 }, rateLimits: [] }, NOW, NOW)
-  expect(gauges(s, DEFAULTS, a).map(g => g.label)).toEqual(['5h', '7d', 'Fable'])
+  expect(allLimits(s, a).map(l => l.label ?? l.kind)).toEqual(['five_hour', 'seven_day', 'Fable'])
 })
 
 test('a session billed elsewhere does not show the stored login\'s limits', async () => {
@@ -108,14 +106,19 @@ test('what sessions share: read with care, asked for in turn', async () => {
   // A clock set back does not stop it for good.
   expect(mayAsk({ triedAt: NOW + 9e9, waitUntil: NOW + 9e9 }, 60_000, NOW)).toBe(true)
 
-  expect(waitAfter({ status: 500, headers: {} }, NOW)).toBeUndefined()
-  expect(waitAfter({ status: 429, headers: {} }, NOW)).toBe(NOW + 300_000)
-  expect(waitAfter({ status: 429, headers: { 'retry-after': '900' } }, NOW)).toBe(NOW + 900_000)
-  expect(waitAfter({ status: 429, headers: { 'retry-after': '999999' } }, NOW)).toBe(NOW + 3_600_000)
+  // Refused: the wait alone counts, however long ago the last try was allowed to be.
+  expect(mayAsk({ triedAt: NOW - 30_000, refused: 1, waitUntil: NOW }, 300_000, NOW)).toBe(true)
+
+  const seconds = (refused: number, said?: string) =>
+    (waitAfter(said === undefined ? {} : { 'retry-after': said }, refused, NOW) - NOW) / 1000
+  expect([1, 2, 3, 4, 5, 6, 99].map(n => seconds(n))).toEqual([30, 60, 120, 240, 300, 300, 300])
+  expect(seconds(1, '900')).toBe(900)
+  expect(seconds(4, '10')).toBe(240)
+  expect(seconds(1, '999999')).toBe(3600)
 })
 
 /** A session before its first response, whose limits request answers `answer`. */
-function opening(on: On, kept: Map<string, unknown>, answer: () => { status: number; text: string }) {
+function opening(on: On, kept: Map<string, unknown>, answer: () => { status: number; text: string }, isReady?: Promise<void>) {
   let asked = 0
   let version = 1
   on('clock.now', () => ({ value: NOW }))
@@ -131,8 +134,9 @@ function opening(on: On, kept: Map<string, unknown>, answer: () => { status: num
     kept.set(e.key, JSON.parse(JSON.stringify(e.value)))
     return { value: { isSet: true, version: ++version } }
   })
-  on('http.fetch', () => {
+  on('http.fetch', async () => {
     asked++
+    await isReady
     const { status, text } = answer()
     return { value: { status, ok: status === 200, headers: {}, text } }
   })
@@ -144,7 +148,7 @@ function opening(on: On, kept: Map<string, unknown>, answer: () => { status: num
 const measure = { context: { window: 400_000 }, rateLimits: [{ kind: 'five_hour' as const, percentUsed: 1, resetsAt: '2026-12-30T12:20:00Z' }], cost: { usd: 0 }, changed: ['rateLimits' as const] }
 
 async function screen($: Engine): Promise<string> {
-  const ui = await $.ui.mount({ plugin: 'usage-gauge', surface: 'terminal', component: 'PromptHint', props: { isDraft: false, isWorking: false, hint: '' } } as never)
+  const ui = await $.ui.mount({ plugin: 'cc-cockpit', surface: 'terminal', component: 'PromptHint', props: { isDraft: false, isWorking: false, hint: '' } } as never)
   const drawn = JSON.stringify(await ui.find({ type: 'Box' }))
   await ui.unmount()
   return drawn
@@ -161,9 +165,28 @@ test('refused by the endpoint, a session shows what another one was told, and sa
     return (kept.get('account') as { waitUntil?: number }).waitUntil !== undefined
   })
   expect(asked()).toBe(1)
-  expect(kept.get('account')).toEqual({ triedAt: NOW, waitUntil: NOW + 300_000, account })
+  expect(kept.get('account')).toEqual({ triedAt: NOW, refused: 1, waitUntil: NOW + 30_000, account })
   expect(drawn).toContain('Fable')
 })
+
+for (const [name, status, after] of [
+  ['refused again, it waits longer', 429, { triedAt: NOW, refused: 3, waitUntil: NOW + 120_000 }],
+  ['answered, it starts over', 200, { triedAt: NOW, refused: 0 }],
+] as const) {
+  test(`after two refusals: ${name}`, async ($, on) => {
+    const kept = new Map<string, unknown>([['account', { triedAt: NOW - 60_000, refused: 2, waitUntil: NOW }]])
+    const asked = opening(on, kept, () => ({ status, text: BODY }))
+    await $.session.measure(measure)
+    await until(async () => {
+      await screen($)
+      return (kept.get('account') as { refused?: number }).refused !== 2
+    })
+    expect(asked()).toBe(1)
+    const { account, ...rest } = kept.get('account') as { account?: Account }
+    expect(rest).toEqual(after)
+    expect(account !== undefined).toBe(status === 200)
+  })
+}
 
 test('an answer another session just got is used without asking', async ($, on) => {
   const account = { at: NOW - 10_000, models: [{ kind: 'model:fable', label: 'Fable', percent: 89.5, resetsAt: '2026-12-31T04:00:00Z' }], windows: [] }
@@ -183,6 +206,41 @@ test('the first screen: the context as estimated, and the session just started',
   expect(drawn).toContain('~37k / 400k used')
   expect(drawn).toContain('just started')
   expect(drawn).not.toContain('$0.00')
+})
+
+test('a session starts without waiting for the limits, and does not warn of them', async ($, on) => {
+  let answer = () => {}
+  const isAnswered = new Promise<void>(done => (answer = done))
+  const toasts: string[] = []
+  opening(on, new Map(), () => ({ status: 200, text: BODY }), isAnswered)
+  on('session.model', () => ({ value: 'claude-opus-5-6' }) as never)
+  on('command.register', () => ({ value: undefined }) as never)
+  on('clock.every', () => ({ value: undefined }) as never)
+  on('ui.status', () => ({ value: undefined }) as never)
+  on('ui.toast', (_, e) => {
+    toasts.push(String(e.text))
+    return { value: undefined } as never
+  })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  await $.session.start({ source: 'startup', cwd: '/work' } as never)
+  // Not answered until the session has started: waiting for it would never end.
+  answer()
+  let drawn = ''
+  await until(async () => (drawn = await screen($)).includes('Fable'))
+  expect(drawn).toContain('Fable')
+  expect(toasts).toEqual([])
+})
+
+test('/gauge waits for the limits asked for a moment ago', async ($, on) => {
+  let answer = () => {}
+  const isAnswered = new Promise<void>(done => (answer = done))
+  const asked = opening(on, new Map(), () => ({ status: 200, text: BODY }), isAnswered)
+  await $.session.measure(measure)
+  await until(async () => asked() === 1)
+  const report = $.command.run({ command: 'gauge', args: '' } as never) as Promise<{ text: string }>
+  answer()
+  expect((await report).text).toContain('Fable')
+  expect(asked()).toBe(1)
 })
 
 /** Waits for work a hook started and did not wait for. */

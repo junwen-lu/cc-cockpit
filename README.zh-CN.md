@@ -1,12 +1,12 @@
-# usage-gauge
+# cc-cockpit
 
 [English](README.md) | 简体中文
 
-[![test](https://github.com/junwen-lu/usage-gauge/actions/workflows/test.yml/badge.svg)](https://github.com/junwen-lu/usage-gauge/actions/workflows/test.yml)
+[![test](https://github.com/junwen-lu/cc-cockpit/actions/workflows/test.yml/badge.svg)](https://github.com/junwen-lu/cc-cockpit/actions/workflows/test.yml)
 
 一个 Claude Code mod：在输入框下方的提示行下面，用三行显示 Claude 的用量：上下文、额度，以及其他会话信息。
 
-![usage-gauge 显示在 Claude Code 输入框下方](docs/screenshot.png)
+![cc-cockpit 显示在 Claude Code 输入框下方](docs/screenshot.png)
 
 ```
 上下文 ██████░░ 72% · 已用 286k / 400k · 距自动压缩 81k · 已压缩1次 · Opus 5.6 (高)
@@ -127,7 +127,7 @@ Fable 这类按模型计的每周额度，Claude Code 不提供给 mod。所以�
 
 - **读取登录令牌**：从你本机读取 Claude Code 的登录令牌，位置是 macOS 钥匙串里的 `Claude Code-credentials`，或 `~/.claude/.credentials.json`。
 - **只发给官方接口**：令牌只发送到 `api.anthropic.com`。
-- **请求频率**：使用时最多每分钟一次，其余时间每 5 分钟一次。这是所有打开的会话加起来的次数，结果共用。
+- **请求频率**：使用时最多每分钟一次，其余时间每 5 分钟一次。这是所有打开的会话加起来的次数，结果共用。被限流（429）时 30 秒后重试，连续被限流则每次等待加倍，最长 5 分钟。
 - **接口失效时**：这个接口没有公开文档，可能会变。请求失败或被限流时，先沿用上一次的结果，超过一小时就不再显示按模型计的额度，不影响其他功能。
 - **关闭**：把 `modelLimits` 设置为 `false`。
 - **不走订阅计费时不请求**：使用 Bedrock、Vertex、Foundry、API key、key helper 或网关时，只显示 Claude Code 自己提供的数据：上下文、缓存、费用、速度和 token。
@@ -174,7 +174,7 @@ Fable 这类按模型计的每周额度，Claude Code 不提供给 mod。所以�
 在 Claude Code 终端会话的输入框里运行：
 
 ```
-/plugin install usage-gauge --marketplace junwen-lu/usage-gauge
+/plugin install cc-cockpit --marketplace junwen-lu/cc-cockpit
 ```
 
 提示是否添加 marketplace 时输入 `y`，然后选择安装范围（第一个是用户范围）。
@@ -182,10 +182,16 @@ Fable 这类按模型计的每周额度，Claude Code 不提供给 mod。所以�
 也可以在命令行里安装：
 
 ```
-claude plugin install usage-gauge --marketplace junwen-lu/usage-gauge
+claude plugin install cc-cockpit --marketplace junwen-lu/cc-cockpit
 ```
 
-桌面版里，点输入框旁边的 +，进入 Plugins，用 `junwen-lu/usage-gauge` 添加 marketplace，然后添加插件。
+以前装的是 `usage-gauge`（0.15.0 之前的名字）？更新一下 marketplace，下次打开会话就会换成 `cc-cockpit`；没显示的话运行 `/reload-plugins`。已记录的历史会从头开始。
+
+```
+claude plugin marketplace update usage-gauge
+```
+
+桌面版里，点输入框旁边的 +，进入 Plugins，用 `junwen-lu/cc-cockpit` 添加 marketplace，然后添加插件。
 
 ## 开发
 

@@ -1,13 +1,13 @@
-# usage-gauge
+# cc-cockpit
 
 English | [简体中文](README.zh-CN.md)
 
-[![test](https://github.com/junwen-lu/usage-gauge/actions/workflows/test.yml/badge.svg)](https://github.com/junwen-lu/usage-gauge/actions/workflows/test.yml)
+[![test](https://github.com/junwen-lu/cc-cockpit/actions/workflows/test.yml/badge.svg)](https://github.com/junwen-lu/cc-cockpit/actions/workflows/test.yml)
 
 A Claude Code mod that keeps Claude's usage in view in three lines under the prompt's hint line:
 the context window, your limits, and the rest.
 
-![usage-gauge under the Claude Code prompt](docs/screenshot-en.png)
+![cc-cockpit under the Claude Code prompt](docs/screenshot-en.png)
 
 ```
 Context ██████░░ 72% · 286k / 400k used · 81k to auto-compact · compacted 1× · Opus 5.6 (High)
@@ -151,8 +151,9 @@ the same endpoint Claude Code's `/usage` uses (`api.anthropic.com/api/oauth/usag
 that it reads your Claude Code login token on your machine (the macOS keychain item
 `Claude Code-credentials`, or `~/.claude/.credentials.json`) and sends it only to
 `api.anthropic.com`: at most once a minute while you work and every 5 minutes otherwise, by all open
-sessions together, which share the answer. The endpoint is undocumented and may change; if it fails or
-refuses, the last answer stays for up to an hour, then the per-model gauges are hidden. Turn it off with
+sessions together, which share the answer. Refused (429), it asks again after 30 seconds, then waits twice
+as long each time, up to 5 minutes. The endpoint is undocumented and may change; if it fails or refuses, the
+last answer stays for up to an hour, then the per-model gauges are hidden. Turn it off with
 the `modelLimits` setting.
 
 It is not asked when the session is billed elsewhere: Bedrock, Vertex or Foundry, an API key, a
@@ -204,17 +205,25 @@ Set these in `/config` (or when installing):
 At the prompt of a Claude Code terminal session:
 
 ```
-/plugin install usage-gauge --marketplace junwen-lu/usage-gauge
+/plugin install cc-cockpit --marketplace junwen-lu/cc-cockpit
 ```
 
 Answer `y` to add the marketplace, then pick a scope (user is first). From a shell:
 
 ```
-claude plugin install usage-gauge --marketplace junwen-lu/usage-gauge
+claude plugin install cc-cockpit --marketplace junwen-lu/cc-cockpit
+```
+
+Coming from `usage-gauge`, this plugin's name before 0.15.0? Update its marketplace, and the next session
+you start has `cc-cockpit` in its place (if nothing shows, run `/reload-plugins`). The recorded history
+starts over.
+
+```
+claude plugin marketplace update usage-gauge
 ```
 
 In the desktop app: click + next to the prompt box, then Plugins, Add marketplace with
-`junwen-lu/usage-gauge`, then Add plugin.
+`junwen-lu/cc-cockpit`, then Add plugin.
 
 ## Develop
 

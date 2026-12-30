@@ -76,14 +76,15 @@ export function parseAccount(body: string, at: number): Account | null {
 
 /**
  * What the sessions on this machine share about the usage endpoint: when one last asked,
- * until when it said to wait, and its last answer. Each asking for itself, a few open
+ * how often in a row it refused and until when to wait for that, and its last answer. Each asking for itself, a few open
  * sessions are enough to be refused.
  */
-export type Shared = { triedAt: number; waitUntil?: number; account?: Account }
+export type Shared = { triedAt: number; refused?: number; waitUntil?: number; account?: Account }
 
 /** How long an answer is shown when no newer one comes. */
 export const ACCOUNT_KEEP_MS = 3_600_000
-const WAIT_MS = 5 * 60_000
+const WAIT_MS = 30_000
+const WAIT_MOST_MS = 5 * 60_000
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
 const time = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
@@ -107,19 +108,27 @@ export function readShared(v: unknown, now: number): Shared {
   const isFresh = at !== undefined && at <= now && now - at <= ACCOUNT_KEEP_MS
   return {
     triedAt: time(v.triedAt) ?? 0,
+    refused: time(v.refused),
     waitUntil: time(v.waitUntil),
     account: a && isFresh ? { at, models: readLimits(a.models, now), windows: readLimits(a.windows, now) } : undefined,
   }
 }
 
-/** Whether to ask again, `every` ms at the soonest. A time to come, from a clock set back, does not count. */
-export const mayAsk = (x: Shared, every: number, now: number): boolean =>
-  (x.triedAt > now || now - x.triedAt >= every) &&
-  (x.waitUntil === undefined || now >= x.waitUntil || x.waitUntil - now > ACCOUNT_KEEP_MS)
+/**
+ * Whether to ask again: `every` ms after the last time, or once the wait after a refusal is
+ * over. A time to come, from a clock set back, does not count.
+ */
+export function mayAsk(x: Shared, every: number, now: number): boolean {
+  if (x.waitUntil !== undefined && x.waitUntil - now <= ACCOUNT_KEEP_MS) return now >= x.waitUntil
+  return x.triedAt > now || now - x.triedAt >= every
+}
 
-/** Until when to leave the endpoint alone after a refusal (429): as long as it says, within reason. */
-export function waitAfter(res: { status: number; headers: Record<string, string> }, now: number): number | undefined {
-  if (res.status !== 429) return undefined
-  const said = Number(res.headers['retry-after']) * 1000
-  return now + Math.min(ACCOUNT_KEEP_MS, Math.max(WAIT_MS, Number.isFinite(said) ? said : 0))
+/**
+ * Until when to leave the endpoint alone after a refusal (429), the `refused`-th in a row:
+ * half a minute, as most pass at once, then twice as long each time; longer if it says so.
+ */
+export function waitAfter(headers: Record<string, string>, refused: number, now: number): number {
+  const said = Number(headers['retry-after']) * 1000
+  const wait = Math.min(WAIT_MOST_MS, WAIT_MS * 2 ** (refused - 1))
+  return now + Math.min(ACCOUNT_KEEP_MS, Math.max(wait, Number.isFinite(said) ? said : 0))
 }

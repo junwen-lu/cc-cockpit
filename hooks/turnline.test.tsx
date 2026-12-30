@@ -32,7 +32,7 @@ test("a turn's end line shows its cost and copies its answer", async ($, on) => 
   await $.turn.complete({ answer: 'the answer', durationMs: 8000, isAborted: false, turnId: 't1', reason: 'answer' })
 
   const ui = await $.ui.mount({
-    plugin: 'usage-gauge',
+    plugin: 'cc-cockpit',
     surface: 'terminal',
     component: 'TurnDuration',
     props: { word: 'Baked', durationMs: 8000 },
@@ -46,7 +46,7 @@ test("a turn's end line shows its cost and copies its answer", async ($, on) => 
 
   // In the fullscreen terminal the icon is a button that copies the answer.
   const full = await $.ui.mount({
-    plugin: 'usage-gauge',
+    plugin: 'cc-cockpit',
     surface: 'terminal',
     component: 'TurnDuration',
     requestId: 'line-1',
@@ -61,7 +61,7 @@ test("a turn's end line shows its cost and copies its answer", async ($, on) => 
 
   // A line for a turn it never saw is left as it was.
   const other = await $.ui.mount({
-    plugin: 'usage-gauge',
+    plugin: 'cc-cockpit',
     surface: 'terminal',
     component: 'TurnDuration',
     props: { word: 'Baked', durationMs: 60_000 },
@@ -92,7 +92,7 @@ test('an end line drawn before the turn is recorded reads the turn afresh', asyn
   now = NOW + 12_000
 
   const ui = await $.ui.mount({
-    plugin: 'usage-gauge',
+    plugin: 'cc-cockpit',
     surface: 'terminal',
     component: 'TurnDuration',
     props: { word: 'Baked', durationMs: 11_800 },
@@ -128,7 +128,7 @@ for (const ultracode of [false, true]) test(`the model line shows the main threa
   await $.turn.complete({ answer: '', durationMs: 1000, isAborted: false, turnId: 't1', reason: 'answer' })
 
   const ui = await $.ui.mount({
-    plugin: 'usage-gauge',
+    plugin: 'cc-cockpit',
     surface: 'terminal',
     component: 'PromptHint',
     props: { isDraft: false, isWorking: false, hint: '' },
@@ -164,7 +164,7 @@ test('a switch of model or effort shows at once, before any request', async ($, 
   const run = (command: string, args = '') =>
     $.command.run({ command, args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 } })
   const drawn = async () => {
-    const ui = await $.ui.mount({ plugin: 'usage-gauge', surface: 'terminal', component: 'PromptHint', props: { isDraft: false, isWorking: false, hint: '' } })
+    const ui = await $.ui.mount({ plugin: 'cc-cockpit', surface: 'terminal', component: 'PromptHint', props: { isDraft: false, isWorking: false, hint: '' } })
     const text = JSON.stringify(await ui.find({ type: 'Box' }))
     await ui.unmount()
     return text
@@ -228,7 +228,7 @@ test("a turn's end line shows its output speed: tokens over request time, tools 
   const done = (turnId: string, durationMs: number) =>
     $.turn.complete({ answer: 'an answer', durationMs, isAborted: false, turnId, reason: 'answer' })
   const line = async (durationMs: number) => {
-    const ui = await $.ui.mount({ plugin: 'usage-gauge', surface: 'terminal', component: 'TurnDuration', props: { word: 'Baked', durationMs } })
+    const ui = await $.ui.mount({ plugin: 'cc-cockpit', surface: 'terminal', component: 'TurnDuration', props: { word: 'Baked', durationMs } })
     const text = JSON.stringify(await ui.find({ type: 'Box' }))
     await ui.unmount()
     return text
@@ -284,7 +284,7 @@ function replyKit($: Engine, on: On) {
     now += 1000
   }
   const draw = async (requestId: string, text: string) => {
-    const ui = await $.ui.mount({ plugin: 'usage-gauge', surface: 'terminal', component: 'AssistantMessage', requestId, props: { text, isFirstOfReply: true } } as never)
+    const ui = await $.ui.mount({ plugin: 'cc-cockpit', surface: 'terminal', component: 'AssistantMessage', requestId, props: { text, isFirstOfReply: true } } as never)
     const box = await ui.find({ type: 'Box' })
     await ui.unmount()
     return box ? JSON.stringify(box) : ''
@@ -387,7 +387,7 @@ function turnKit($: Engine, on: On) {
     $.turn.complete({ answer, durationMs, isAborted: false, turnId, reason: 'answer' })
   const line = async (requestId: string, durationMs: number, copies = false, columns = 120) => {
     const ui = await $.ui.mount({
-      plugin: 'usage-gauge',
+      plugin: 'cc-cockpit',
       surface: 'terminal',
       component: 'TurnDuration',
       requestId,

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.15.0 — 2026-12-30
+
+- **The plugin is now called `cc-cockpit`**, as it shows more than usage. The commands keep their names.
+  An installed `usage-gauge` turns into it: run `claude plugin marketplace update usage-gauge`, then start a
+  new session (if nothing shows, `/reload-plugins`). The chosen language and view and the days
+  `/gauge-history` has recorded start over; check any setting you changed.
+- A session starts without waiting for the request for your limits, which could take long on a slow network.
+- Per-model limits such as Fable come back sooner when the endpoint refuses (429): it is asked again after
+  30 seconds, not 5 minutes, and waits twice as long each time it refuses again, up to 5 minutes.
+- `/gauge` typed right after the start waits for the limits.
+- A long session takes less memory: the ends of all its replies were kept, now only the latest request's are.
+- The code is in smaller files, by what each does; `CONTRIBUTING.md` lists them.
+
 ## 0.14.1 — 2026-12-30
 
 - A new session shows the context line at once: `~40k / 400k used`, an estimate until the first response,
