@@ -5,7 +5,7 @@ English | [简体中文](README.zh-CN.md)
 A Claude Code mod that keeps Claude's usage in view in three lines under the prompt's hint line:
 the context window, your limits, and the rest.
 
-![usage-gauge under the Claude Code prompt](docs/screenshot.png)
+![usage-gauge under the Claude Code prompt](docs/screenshot-en.svg)
 
 ```
 ⏵⏵ bypass permissions on

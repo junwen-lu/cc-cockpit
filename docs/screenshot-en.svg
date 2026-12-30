@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="132" viewBox="0 0 880 132" role="img" aria-label="usage-gauge under the Claude Code prompt, in English">
+  <rect width="880" height="132" rx="6" fill="#0d2a33"/>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" xml:space="preserve" fill="#93a1a6">
+    <text x="20" y="30"><tspan fill="#f2607d">⏵⏵ bypass permissions on</tspan> (shift+tab to cycle)</text>
+    <text x="20" y="56">Context <tspan fill="#e8b923">▰▰▰▰</tspan><tspan fill="#3d5660">▱ </tspan><tspan fill="#e8b923" font-weight="bold">85%</tspan> · 341k / 400k used · 26k to auto-compact · last turn +1.3k · Opus 5.5</text>
+    <text x="20" y="82">5-hour <tspan fill="#3d5660">▱▱▱▱▱ </tspan><tspan fill="#c9d4d8">6%</tspan>&#160;&#160;&#160;Weekly <tspan fill="#3fb950">▰▰▰▰</tspan><tspan fill="#3d5660">▱ </tspan><tspan fill="#c9d4d8">72%</tspan>&#160;&#160;&#160;Fable weekly <tspan fill="#e8b923">▰▰▰▰</tspan><tspan fill="#3d5660">▱ </tspan><tspan fill="#e8b923" font-weight="bold">89.5% runs out in ~17h</tspan> · <tspan fill="#e8b923" font-weight="bold">resets in 24h</tspan></text>
+    <text x="20" y="108">Session 56m · 10 turns · cache hits 99% · last turn 8s</text>
+  </g>
+</svg>
