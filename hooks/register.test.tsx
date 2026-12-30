@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { bar, cacheText, crossings, DEFAULTS, details, duration, gauges, hitRate, layout, layoutText, nextView, readConfig, snapshot, tokens, type Config, type Usage } from './format'
+import { bar, cacheText, modelSegs, crossings, DEFAULTS, details, duration, gauges, hitRate, layout, layoutText, nextView, readConfig, snapshot, tokens, type Config, type Usage } from './format'
 
 const NOW = Date.parse('2026-12-30T10:00:00Z')
 
@@ -65,6 +65,7 @@ test('layout: context, limits and the rest, a line each, in Chinese and English'
     tools: 9,
     agents: 0,
     model: 'Opus 5.5',
+    effort: 'high',
     compactAt: 320_000,
     input: { fresh: 10_000, cacheRead: 180_000, cacheWrite: 10_000 },
   }
@@ -77,12 +78,12 @@ test('layout: context, limits and the rest, a line each, in Chinese and English'
   }
   const zh: Config = { ...DEFAULTS, lang: 'zh' }
   expect(layoutText(layout(s, zh, null, act, turn))).toEqual([
-    '上下文 ▰▰▱▱▱ 42% · 已用 84k / 200k · 距自动压缩 236k · 上一轮 +19k · Opus 5.5',
+    '上下文 ▰▰▱▱▱ 42% · 已用 84k / 200k · 距自动压缩 236k · 上一轮 +19k · Opus 5.5 (High)',
     '5小时额度 ▰▰▰▰▱ 83% 2小时5分后重置   本周额度 ▰▰▰▱▱ 61%',
     '会话 33分钟 · 2轮对话 · 缓存命中 90%（剩 47分钟） · 上一轮 2分24秒',
   ])
   expect(layoutText(layout(s, DEFAULTS, null, act, turn))).toEqual([
-    'Context ▰▰▱▱▱ 42% · 84k / 200k used · 236k to auto-compact · last turn +19k · Opus 5.5',
+    'Context ▰▰▱▱▱ 42% · 84k / 200k used · 236k to auto-compact · last turn +19k · Opus 5.5 (High)',
     '5-hour ▰▰▰▰▱ 83% resets in 2h05m   Weekly ▰▰▰▱▱ 61%',
     'Session 33m · 2 turns · cache hits 90% (47m left) · last turn 2m24s',
   ])
@@ -99,6 +100,11 @@ test('layout: context, limits and the rest, a line each, in Chinese and English'
   const cache = late.other.find(p => p.segs[0]?.text.startsWith('缓存命中'))
   expect(cache?.segs[1]).toEqual({ text: '（剩 3分钟）', color: 'warning' })
   expect(tokens(950)).toBe('950')
+  // The model in its family's colour; effort yellow at xhigh and max.
+  expect(modelSegs('Opus 5.5', 'high')).toEqual([{ text: 'Opus 5.5', color: 'claude' }, { text: ' (High)', dim: true }])
+  expect(modelSegs('Fable 5.2', 'xhigh')).toEqual([{ text: 'Fable 5.2', color: 'merged' }, { text: ' (XHigh)', color: 'warning' }])
+  expect(modelSegs('Opus 5.5', 'xhigh', true)).toEqual([{ text: 'Opus 5.5', color: 'claude' }, { text: ' (UltraCode)', color: 'warning' }])
+  expect(modelSegs('claude-custom', undefined)).toEqual([{ text: 'claude-custom', dim: true }])
   expect(tokens(1_250_000)).toBe('1.3M')
 })
 

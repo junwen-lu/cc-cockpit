@@ -96,3 +96,41 @@ test('an end line drawn before the turn is recorded reads the turn afresh', asyn
   expect(drawn).toContain('success')
   await ui.unmount()
 })
+
+for (const ultracode of [false, true]) test(`the model line shows the main thread's effort, not a subagent's${ultracode ? ', or UltraCode' : ''}`, async ($, on) => {
+  on('settings.read', () => ({ value: ultracode ? { ultracode: true } : {} }) as never)
+  on('clock.now', () => ({ value: NOW }))
+  on('clock.after', () => ({ value: undefined }))
+  on('session.usage', () => ({
+    value: {
+      context: { window: 400_000, tokens: 100_000, percent: 25, breakdown: { modelLabel: 'Opus 5.5', rawMaxTokens: 400_000, isAutoCompactEnabled: false } },
+      rateLimits: [],
+      startedAt: NOW,
+    } as never,
+  }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  on('turn.complete', () => ({ text: '' }))
+  on('turn.step', async function* (_, e) {
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage: null } as never
+  })
+  const step = async (effort: 'high' | 'low', agentId?: string) => {
+    const it = $.turn.step({ turnId: 't1', index: 0, model: 'claude-opus-5-5', effort, messageCount: 1, agentId } as never)
+    for await (const _ of it as AsyncIterable<unknown>) void _
+  }
+  await step('high')
+  await step('low', 'a1')
+  await $.turn.complete({ answer: '', durationMs: 1000, isAborted: false, turnId: 't1', reason: 'answer' })
+
+  const ui = await $.ui.mount({
+    plugin: 'usage-gauge',
+    surface: 'terminal',
+    component: 'PromptHint',
+    props: { isDraft: false, isWorking: false, hint: '' },
+  })
+  const drawn = JSON.stringify(await ui.find({ type: 'Box' }))
+  expect(drawn).toContain('Opus 5.5')
+  expect(drawn).toContain(ultracode ? ' (UltraCode)' : ' (High)')
+  expect(drawn).not.toContain(ultracode ? ' (High)' : 'UltraCode')
+  expect(drawn).not.toContain('Low')
+  await ui.unmount()
+})

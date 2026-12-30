@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.4 — 2026-12-30
+
+- The model on the context line is coloured by family (Opus, Fable, Sonnet, Haiku) and followed
+  by the effort the main thread's requests carry: `Opus 5.5 (High)`, or `(UltraCode)` when the
+  session's `ultracode` setting is on. XHigh, Max and UltraCode are yellow.
+
 ## 0.12.3 — 2026-12-30
 
 - The last line shows how long the prompt cache stays warm after its hit rate:

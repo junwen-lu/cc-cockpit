@@ -305,6 +305,19 @@ export const register: Register = (on, options) => {
     return next(e)
   }).catch(($, e, next) => next(e))
 
+  // The effort the main thread runs at, as its requests carry it (it follows /effort).
+  on('turn.step', async function* ($, e, next) {
+    if (e.agentId === undefined) {
+      const effort = e.effort === undefined ? undefined : String(e.effort)
+      // Ultracode is a session setting, not an effort level: its requests carry xhigh.
+      const ultracode = (await $.settings.read({ key: 'ultracode' }).catch(() => undefined)) === true
+      await update($, activity, a =>
+        a.effort === effort && !!a.ultracode === ultracode ? a : { ...a, effort, ultracode },
+      ).catch(() => undefined)
+    }
+    return yield* next(e)
+  })
+
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
     const used = e.usage

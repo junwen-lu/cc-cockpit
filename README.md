@@ -25,7 +25,8 @@ In Chinese (by default it follows Claude Code's own language; switch any time wi
 - **Context line**: how full the window is (measured as `/context` does: against your
   `autoCompactWindow` when it is smaller than the model's window), tokens used, how far until auto-compaction, what the
   last turn added, how many times this session has compacted (yellow from 3: early details may
-  be lost), and the model.
+  be lost), and the model in its family's colour with the effort it runs at, such as
+  `Opus 5.5 (High)` (`(UltraCode)` when that is on; yellow at XHigh, Max and UltraCode).
 - **Limits line**: your subscription's 5-hour and weekly windows, and per-model weekly limits such
   as **Fable** when your subscription has them. A limit shows when it resets only once it needs
   attention (yellow at 80%, red at 95%), or when at its pace it will **run out before it resets**:

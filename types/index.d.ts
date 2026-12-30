@@ -29,6 +29,10 @@ export type Activity = {
   tools: number
   agents: number
   model?: string
+  /** The effort the main thread's last request carried; absent on a model without effort. */
+  effort?: string
+  /** Whether ultracode is on for the session (xhigh effort plus dynamic workflows). */
+  ultracode?: boolean
   /** Input tokens summed over every response, subagents' included. */
   input: { fresh: number; cacheRead: number; cacheWrite: number }
   /** Token count where auto-compaction runs; absent when it is off. */

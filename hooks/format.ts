@@ -283,7 +283,31 @@ export function crossings(s: Snapshot, c: Config, a?: Account | null): { key: st
 }
 
 /** One run of text: plain, dim, or in a theme colour. */
-export type Seg = { text: string; color?: 'success' | 'warning' | 'error' | 'inactive'; dim?: true }
+export type Seg = {
+  text: string
+  color?: 'success' | 'warning' | 'error' | 'inactive' | 'claude' | 'merged' | 'suggestion' | 'ide'
+  dim?: true
+}
+
+/** Each model family in a colour of its own. */
+const MODEL_COLOR: Record<string, Seg['color']> = { opus: 'claude', fable: 'merged', sonnet: 'suggestion', haiku: 'ide' }
+
+const EFFORT_NAME: Record<string, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'XHigh', max: 'Max' }
+
+/**
+ * The model, in its family's colour, and the effort it runs at, or UltraCode when
+ * that is on: yellow at xhigh, max and UltraCode, which cost the most.
+ */
+export function modelSegs(model: string, effort: string | undefined, ultracode = false): Seg[] {
+  const color = MODEL_COLOR[model.split(/[\s-]/)[0]?.toLowerCase() ?? '']
+  const segs: Seg[] = [color ? { text: model, color } : { text: model, dim: true }]
+  if (ultracode) segs.push({ text: ' (UltraCode)', color: 'warning' })
+  else if (effort) {
+    const text = ` (${EFFORT_NAME[effort] ?? effort})`
+    segs.push(effort === 'xhigh' || effort === 'max' ? { text, color: 'warning' } : { text, dim: true })
+  }
+  return segs
+}
 
 /** One gauge: its name (full and short), the percent, notes when it needs them. */
 export type Item = {
@@ -463,7 +487,7 @@ export function layout(
       })
     }
     if (c.showLastTurn && turn?.ctxDelta) info.push({ segs: [{ text: t.ctxGrew(signed(turn.ctxDelta)), dim: true }], rank: 5 })
-    if (act?.model) info.push({ segs: [{ text: act.model, dim: true }], rank: 6 })
+    if (act?.model) info.push({ segs: modelSegs(act.model, act.effort, act.ultracode), rank: 6 })
 
     const other = out.other
     if (c.showSession) {
