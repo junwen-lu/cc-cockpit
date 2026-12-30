@@ -1,8 +1,8 @@
 {
   "name": "cc-cockpit",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "license": "MIT",
-  "description": "Claude Code usage under the prompt: context window, 5-hour, weekly and per-model limits with run-out forecasts, model and effort, session and prompt cache, repository and branch; and on each turn's end line its cost, output speed and tokens. Warns near the limits. /gauge for details, /gauge-history for what recent days cost, /gauge-view to switch views, /gauge-lang for the language.",
+  "description": "Claude Code usage under the prompt: context window, 5-hour, weekly and per-model limits with run-out forecasts, model and effort, session and prompt cache, repository and branch, and what your other sessions are doing; and on each turn's end line its cost, output speed and tokens. Warns near the limits. /gauge for details, /gauge-history for what recent days cost, /gauge-sessions for your other sessions, /gauge-view to switch views, /gauge-lang for the language.",
   "author": {
     "name": "junwen-lu",
     "url": "https://github.com/junwen-lu"
@@ -96,6 +96,12 @@
       "type": "boolean",
       "title": "Repository and branch",
       "description": "Show the repository, its branch, uncommitted changes and unpushed commits on a line of their own.",
+      "default": true
+    },
+    "showOtherSessions": {
+      "type": "boolean",
+      "title": "Other sessions",
+      "description": "While you have other Claude Code sessions on this machine, show how many wait for you, work or are idle on a line of their own, and warn when one starts waiting.",
       "default": true
     },
     "showSession": {

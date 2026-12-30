@@ -7,6 +7,7 @@ import { dayOf, historyText, readHistoryArg } from './history'
 import { isLang, LANGS, nextLang, pickLang, STRINGS, type Lang } from './i18n'
 import { layout, layoutText, nextView } from './layout'
 import { clearHistory, keepHistory, readHistory } from './ledger'
+import { listPeers, peersText } from './peers'
 import { cfg, configure, LANG_KEY, readAccount, readActivity, readLastTurn, readView, VIEW_KEY, writeLang, writeView } from './state'
 
 /** The language the settings ask for, when no /gauge-lang choice overrides them. */
@@ -47,6 +48,11 @@ export async function registerCommands($: EngineInterface): Promise<void> {
     description: 'Show what recent days cost, by day, project and model (7 days; give a number for more, or clear)',
     argumentHint: '[days|clear]',
   })
+  await $.command.register({
+    name: 'gauge-sessions',
+    description: 'List your other Claude Code sessions on this machine: which wait for you, which work, which are idle',
+    immediate: true,
+  })
 }
 
 const answer = (text: string) => ({ text, isTextDisplayOnly: true as const })
@@ -77,6 +83,11 @@ export function answerCommands(on: On): void {
     const now = await $.clock.now()
     const { days, since } = await readHistory($, dayOf(now, want - 1))
     return answer(historyText(days, want, now, since, cfg.lang))
+  })
+
+  on('command.run', { command: 'gauge-sessions' }, async $ => {
+    const peers = await listPeers($).catch(() => undefined)
+    return answer(peers ? peersText(peers, await $.clock.now(), cfg.lang) : STRINGS[cfg.lang].peers.failed)
   })
 
   on('command.run', { command: 'gauge-lang' }, async ($, e) => {

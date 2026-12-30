@@ -97,7 +97,7 @@ export function draw(on: On): void {
     )
   }).catch(($, e, next) => next(e))
 
-  // The lines under the prompt's hint line: the repository, the context, the limits, the session.
+  // The lines under the prompt's hint line: the repository, the context, the limits, the session, the other sessions.
   on('ui.render', { component: 'PromptHint' }, async ($, e, next) => {
     const hint = await next(e)
     const s = await readSnap($)
@@ -113,7 +113,7 @@ export function draw(on: On): void {
       await readView($),
       await readPace($),
     )
-    if (!l.context && l.limits.length === 0 && l.other.length === 0 && l.repo.length === 0) return hint
+    if (!l.context && [l.limits, l.other, l.repo, l.peers].every(x => x.length === 0)) return hint
 
     // Without colour only the glyphs tell a bar's cells apart, so a bar that has one kind takes blocks.
     const isPlain = !!(await $.env.get('NO_COLOR').catch(() => undefined))
@@ -176,6 +176,7 @@ export function draw(on: On): void {
           </Box>
         )}
         {l.other.length > 0 && <Box flexWrap="wrap">{parts(l.other, false)}</Box>}
+        {l.peers.length > 0 && <Box flexWrap="wrap">{parts(l.peers, false)}</Box>}
       </Box>
     )
   })

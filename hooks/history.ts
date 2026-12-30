@@ -1,6 +1,6 @@
 import { hitRate } from './figures'
 import { STRINGS, type Lang } from './i18n'
-import { cells, modelName, tokens } from './text'
+import { modelName, table, tokens } from './text'
 
 /**
  * Dollars and tokens. `input` is what the cache did not hold, `cacheWrite` the part of it
@@ -97,20 +97,6 @@ const used = (x: Spent): string => `↑in ${tokens(x.input)} ↓out ${tokens(x.o
 const freshOf = (x: Spent): number => Math.max(0, x.input - x.cacheWrite)
 /** The share of all input that came from the cache, as the session line has it. */
 const hitOf = (x: Spent): number | undefined => hitRate({ fresh: freshOf(x), cacheRead: x.cacheRead, cacheWrite: x.cacheWrite })
-
-/** Rows as columns; those in `right` are set right. */
-function table(rows: readonly (readonly string[])[], right: readonly number[]): string[] {
-  const widths = (rows[0] ?? []).map((_, i) => Math.max(...rows.map(r => cells(r[i] ?? ''))))
-  return rows.map(r =>
-    r
-      .map((text, i) => {
-        const space = ' '.repeat((widths[i] ?? 0) - cells(text))
-        return right.includes(i) ? space + text : text + space
-      })
-      .join('  ')
-      .trimEnd(),
-  )
-}
 
 /**
  * The `/gauge-history` report on the last `span` days: `days` has those with any use,

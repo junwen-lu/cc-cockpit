@@ -25,6 +25,9 @@ Fixes go into the latest version only, so please check that it still happens the
   90 days; and the last reading of your limits (percentages and reset times). No prompts or answers. `/gauge-history clear` erases the history; set `history` to `false` and none is kept.
 - **Your repository.** Its name, branch and how much is uncommitted or unpushed, asked of Claude Code and
   only shown: not stored, not sent.
+- **Your other sessions.** Their names, folders and what they are doing, asked of Claude Code with its own
+  `claude agents --json`, never their content, and only shown: not stored, not sent. Set `showOtherSessions` to
+  `false` and it is asked only when you type `/gauge-sessions`.
 
 The code for this is `readToken` and `fetchAccount` in [hooks/endpoint.ts](hooks/endpoint.ts) and
 [hooks/account.ts](hooks/account.ts). Anything that breaks one of these points is a security problem.
@@ -47,5 +50,7 @@ The code for this is `readToken` and `fetchAccount` in [hooks/endpoint.ts](hooks
 - **保存的内容**：都在本机，存在 Claude Code 给插件的存储里。包括你选的语言和视图，以及供 `/gauge-history` 使用的每日花费和
   token 用量，按项目文件夹（含路径）和模型记录，保留 90 天；还有最近一次读到的额度（百分比和重置时间）。不保存提问和回答。`/gauge-history clear` 清空记录，把 `history` 设为 `false` 就不记录。
 - **代码仓库**：通过 Claude Code 读取仓库名、分支，以及未提交和未推送的数量，只用来显示，不保存也不发送。
+- **其他会话**：通过 Claude Code 自带的 `claude agents --json` 读取它们的名字、文件夹和状态，不读取对话内容，只用来显示，不保存也不发送。
+  把 `showOtherSessions` 设为 `false` 后，只有输入 `/gauge-sessions` 时才读取。
 
 违反以上任何一条，都算安全问题。

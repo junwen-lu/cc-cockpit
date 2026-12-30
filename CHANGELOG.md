@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.0 — 2026-12-30
+
+- While you have other Claude Code sessions on this machine, a last line shows what they are doing: how many
+  wait for you, and which, how many work and how many are idle. A warning tells you when one starts waiting.
+  Turn both off with `showOtherSessions`.
+- `/gauge-sessions` lists them: what each does or waits for, its name, folder and age.
+
 ## 0.16.0 — 2026-12-30
 
 - A new first line shows the repository you are in: its name, the branch, conflicts, uncommitted changes and

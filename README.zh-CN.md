@@ -4,7 +4,7 @@
 
 [![test](https://github.com/junwen-lu/cc-cockpit/actions/workflows/test.yml/badge.svg)](https://github.com/junwen-lu/cc-cockpit/actions/workflows/test.yml)
 
-一个 Claude Code mod：在输入框下方的提示行下面，分行显示当前所在的代码仓库、上下文、额度和会话信息。
+一个 Claude Code mod：在输入框下方的提示行下面，分行显示当前所在的代码仓库、上下文、额度、会话信息，以及其他会话在做什么。
 
 ![cc-cockpit 显示在 Claude Code 输入框下方](docs/screenshot.png)
 
@@ -13,6 +13,7 @@
 上下文 ██████░░ 72% · 已用 286k / 400k · 距自动压缩 81k · 已压缩1次 · Opus 5.6 (高)
 5小时额度 ▒▒▒░░░░░ 5%   本周额度 ██████▒░ 72%   Fable本周 ███████░ 89.5% 约17小时后用完 · 1天后重置
 会话 33分钟 · 2轮对话 · 缓存命中 99% · 上一轮 2分24秒
+其他会话 1 个在等你: 修复登录（确认权限） · 2 个在干活 · 1 个空闲
 ```
 
 显示语言默认跟随 Claude Code 的语言设置，随时可以用 `/gauge-lang` 切换。
@@ -41,6 +42,11 @@
   - 提示缓存命中率和剩余有效期（最后 5 分钟变黄）；缓存过期时显示"缓存已过期"。
   - 按 token 计费时的预估费用。
   - 上一轮耗时。
+- **其他会话行**（本机还有别的 Claude Code 会话时才显示）：
+  - 几个在等你（黄色）：写出最近两个的名字；只有一个时还会写明在等什么，例如确认权限、回答问题。
+  - 几个在干活，几个空闲（已经做完，等你的下一句话）。
+  - 其他终端窗口里的会话和后台会话（`claude --bg`）都算。后台会话没有窗口，在等你时很容易漏掉。
+  - 每轮结束后以及每隔 `refreshSeconds` 更新一次。不想要可以把 `showOtherSessions` 设为 `false`。
 
 除了进度条、模型名和增删行数，其余内容都是灰色，只有需要注意的数字才会变色。进度条平时是绿色，超过警告阈值变黄，超过严重阈值变红。
 
@@ -55,6 +61,7 @@
   3. 缩短进度条，还不够就去掉。
 - **会话行**：先去掉上一轮耗时，再去掉对话轮数。
 - **仓库行**：先去掉改动，再去掉未推送的提交，分支名留到最后。
+- **其他会话行**：先去掉空闲的，再去掉在干活的，最后去掉在等你的会话名，只留个数。
 
 ## 每轮结束行
 
@@ -87,6 +94,7 @@
   - 额度超过警告阈值或严重阈值。
   - 上下文超过阈值，同时提示可以 `/compact`。
   - 会话空闲、提示缓存即将过期之前。
+- **其他会话在等你**：别的会话开始等你时弹窗提醒，最晚半分钟内出现，每次等待提醒一次。打开本会话之前就在等的不提醒，只显示在其他会话行里。
 
 ## 命令
 
@@ -126,6 +134,16 @@
   - 花费是 Claude Code 自己的估算，和 `/cost` 一致，不是账单；订阅额度内的用量不单独计费。花费包含 Claude Code 自己在后台发的少量请求；token 和缓存命中只统计对话和子 agent，所以 `/cost` 里的 token 会多一些。
   - 记录只保存在本机。不想要可以把 `history` 设为 `false`。
 
+- **`/gauge-sessions`**：列出其他会话，在等你的排在最前：
+
+  ```
+  在等你（确认权限）  修复登录  web   已开 25分钟
+  在等你              更新文档  site  已开 1天3小时   后台 7c5dcf5d
+  在干活              添加搜索  api   已开 2小时10分
+  ```
+
+  后台会话可以在另一个终端里用 `claude attach 7c5dcf5d` 打开，用 `claude rm 7c5dcf5d` 从列表移除（对话会保留）。
+
 ## 数据来源
 
 上下文、5 小时和 7 天额度、缓存和费用，都来自 Claude Code 本身（`$.session.usage()` 和 `session.measure` 事件）。
@@ -139,6 +157,8 @@ Fable 这类按模型计的每周额度，Claude Code 不提供给 mod。所以�
 - **关闭**：把 `modelLimits` 设置为 `false`。
 - **不走订阅计费时不请求**：使用 Bedrock、Vertex、Foundry、API key、key helper 或网关时，只显示 Claude Code 自己提供的数据：上下文、缓存、费用、速度和 token。
 - **自定义配置目录**：设置了 `CLAUDE_CONFIG_DIR` 时，只读取该目录下的 `.credentials.json`，因为默认的钥匙串条目可能属于另一个账号；没有这个文件就不显示按模型计的额度。
+
+其他会话的信息来自 Claude Code 自带的 `claude agents --json`，所以 `claude` 要在 PATH 里，否则不显示这一行。用另一个 `CLAUDE_CONFIG_DIR` 打开的会话不在其中。
 
 除此之外没有任何数据离开你的电脑：没有统计，也不访问其他地址。发现安全问题请私下报告，方法见 [SECURITY.md](SECURITY.md#安全问题)。
 
@@ -172,6 +192,7 @@ Fable 这类按模型计的每周额度，Claude Code 不提供给 mod。所以�
 | `costReason` | true | 花费较高时说明原因 |
 | `history` | true | 记录每天的花费和 token，供 `/gauge-history` 查看，只保存在本机 |
 | `showRepo` | true | 显示仓库、分支、未提交的改动和未推送的提交 |
+| `showOtherSessions` | true | 显示其他会话在做什么，并在有会话开始等你时提醒 |
 | `showSession` | true | 显示会话行 |
 | `showLastTurn` | true | 显示上一轮的增量和耗时 |
 | `turnFooter` | true | 在每轮结束行显示花费、输出速度、token 用量和 ⧉ 复制按钮 |

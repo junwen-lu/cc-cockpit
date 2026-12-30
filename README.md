@@ -5,7 +5,7 @@ English | [简体中文](README.zh-CN.md)
 [![test](https://github.com/junwen-lu/cc-cockpit/actions/workflows/test.yml/badge.svg)](https://github.com/junwen-lu/cc-cockpit/actions/workflows/test.yml)
 
 A Claude Code mod that keeps Claude's usage in view under the prompt's hint line, a line each:
-the repository you are in, the context window, your limits, and the session.
+the repository you are in, the context window, your limits, the session, and your other sessions.
 
 ![cc-cockpit under the Claude Code prompt](docs/screenshot-en.png)
 
@@ -14,6 +14,7 @@ Repo my-app · feat/login · 3 files changed +120 -4 · 2 unpushed
 Context ██████░░ 72% · 286k / 400k used · 81k to auto-compact · compacted 1× · Opus 5.6 (High)
 5-hour ▒▒▒░░░░░ 5%   Weekly ██████▒░ 72%   Fable weekly ███████░ 89.5% runs out in ~17h · resets in 1d
 Session 33m · 2 turns · cache hits 99% · last turn 2m24s
+Other sessions 1 waiting for you: Fix login (a permission) · 2 working · 1 idle
 ```
 
 In Chinese (by default it follows Claude Code's own language; switch any time with `/gauge-lang`):
@@ -23,6 +24,7 @@ In Chinese (by default it follows Claude Code's own language; switch any time wi
 上下文 ██████░░ 72% · 已用 286k / 400k · 距自动压缩 81k · 已压缩1次 · Opus 5.6 (高)
 5小时额度 ▒▒▒░░░░░ 5%   本周额度 ██████▒░ 72%   Fable本周 ███████░ 89.5% 约17小时后用完 · 1天后重置
 会话 33分钟 · 2轮对话 · 缓存命中 99% · 上一轮 2分24秒
+其他会话 1 个在等你: 修复登录（确认权限） · 2 个在干活 · 1 个空闲
 ```
 
 - **Repository line**, when the folder is in one: its name (the remote's, else the folder's), the branch
@@ -46,6 +48,11 @@ In Chinese (by default it follows Claude Code's own language; switch any time wi
   and red is what is used past it. Turn it off with `paceMark`.
 - **Session line** (dim): session age, turns, running background tasks, prompt-cache hit rate and how long
   the cache stays warm (yellow in its last five minutes; "cache expired" once it has), the estimated cost when billed per token, and how long the last turn took.
+- **Other sessions line**, while you have any on this machine: how many wait for you (yellow, with the latest two by
+  name, and for a single one what it waits for: a permission, a question), how many are working, and how
+  many are idle, done and ready for your next prompt. Sessions in other terminals count, and background ones
+  (`claude --bg`), which can wait for you with no window open. It is read after each turn and every
+  `refreshSeconds`. Turn it off with `showOtherSessions`.
 
 Everything is grey except the bars, the model and the changed lines, and any other figure only turns colour when it needs attention.
 `/gauge` has the rest: context by category, auto-compaction distance, the model, tool calls,
@@ -59,7 +66,8 @@ Each line fits the terminal's width and never wraps. In a narrow window the leas
 go first: on the context line the model, the last turn, then the compaction details; on the
 limits line the names shorten (`5h`, `Week`, `Fable`), then reset times give way to run-out
 forecasts, then the bars shorten and go; on the session line the last turn and the turn count; on the
-repository line the changes, then the commits to push, and the branch last.
+repository line the changes, then the commits to push, and the branch last; on the other sessions' line the
+idle, the working, then the names of those that wait.
 
 ## Turn end line
 
@@ -106,7 +114,8 @@ need not watch the terminal while you wait.
 
 Warnings (toasts) appear once each when a rate-limit window passes the warning and critical
 thresholds, when the context window passes its threshold (with a hint to `/compact`), and
-shortly before an idle session's prompt cache expires.
+shortly before an idle session's prompt cache expires. One more appears each time another session starts
+waiting for you, within half a minute; not for those already waiting when this one opened.
 
 ## Commands
 
@@ -149,6 +158,17 @@ Haiku 5.5   $0.85   2%  ↑in 430k ↓out 28k   cache hits 81%
   conversation's and its subagents' alone, so `/cost` shows somewhat more tokens.
 - It is kept on your machine only. Turn it off with `history`.
 
+Type **`/gauge-sessions`** for your other sessions, those that wait for you first:
+
+```
+waiting for you (a permission)  Fix login    web   open for 25m
+waiting for you                 Update docs  site  open for 1d3h  background 7c5dcf5d
+working                         Add search   api   open for 2h10m
+```
+
+`claude attach 7c5dcf5d`, in another terminal, opens a background session; `claude rm 7c5dcf5d` takes it off
+the list and keeps its conversation.
+
 ## Where the figures come from
 
 Context, the 5-hour and 7-day windows, the cache and the cost come from Claude Code itself
@@ -168,6 +188,9 @@ It is not asked when the session is billed elsewhere: Bedrock, Vertex or Foundry
 key helper or a gateway. The gauge then shows what Claude Code reports: context, cache, cost,
 speed and tokens. With `CLAUDE_CONFIG_DIR` set, only that folder's `.credentials.json` is read, as
 the default keychain item may be another account's; without that file the per-model gauges stay hidden.
+
+The other sessions come from Claude Code's own `claude agents --json`, so `claude` has to be on the PATH;
+without it there is no line for them. Sessions under another `CLAUDE_CONFIG_DIR` are not in it.
 
 Nothing else leaves your machine: no analytics, no other host. To report a security problem
 privately, see [SECURITY.md](SECURITY.md).
@@ -204,6 +227,7 @@ Set these in `/config` (or when installing):
 | `costReason` | true | say why a turn cost much |
 | `history` | true | keep each day's cost and tokens for `/gauge-history`, on this machine only |
 | `showRepo` | true | the repository, its branch, uncommitted changes and unpushed commits |
+| `showOtherSessions` | true | what your other sessions are doing, and a warning when one starts waiting for you |
 | `showSession` | true | the session line |
 | `showLastTurn` | true | what the last turn added and took |
 | `turnFooter` | true | cost, output speed, tokens and a ⧉ copy button on each turn's end line |

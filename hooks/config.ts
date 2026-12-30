@@ -20,6 +20,8 @@ export type Config = {
   refreshSeconds: number
   /** Show the repository, its branch and what is not committed or pushed. */
   showRepo: boolean
+  /** Show what the other sessions are doing, and warn when one starts waiting. */
+  showOtherSessions: boolean
   showSession: boolean
   showLastTurn: boolean
   turnFooter: boolean
@@ -49,6 +51,7 @@ export const DEFAULTS: Config = {
   paceMark: true,
   refreshSeconds: 30,
   showRepo: true,
+  showOtherSessions: true,
   showSession: true,
   showLastTurn: true,
   turnFooter: true,
@@ -83,6 +86,7 @@ export function readConfig(o: PluginOptions): Config {
     barStyle: BAR_STYLES.find(x => x === o.barStyle) ?? DEFAULTS.barStyle,
     refreshSeconds: num(o.refreshSeconds, DEFAULTS.refreshSeconds, 5, 600),
     showRepo: typeof o.showRepo === 'boolean' ? o.showRepo : DEFAULTS.showRepo,
+    showOtherSessions: typeof o.showOtherSessions === 'boolean' ? o.showOtherSessions : DEFAULTS.showOtherSessions,
     showSession: typeof o.showSession === 'boolean' ? o.showSession : DEFAULTS.showSession,
     showLastTurn: typeof o.showLastTurn === 'boolean' ? o.showLastTurn : DEFAULTS.showLastTurn,
     turnFooter: typeof o.turnFooter === 'boolean' ? o.turnFooter : DEFAULTS.turnFooter,

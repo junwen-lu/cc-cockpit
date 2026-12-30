@@ -1,9 +1,9 @@
-import type { Account, Activity, Pace, Repo, Snapshot, Turn, View } from '../types'
+import type { Account, Activity, Pace, Peer, Repo, Snapshot, Turn, View } from '../types'
 import type { BarStyle, Config } from './config'
 import { allLimits, hitRate, level, nameOf, resetSpan, type Level } from './figures'
 import { evenPercent, runsOutIn } from './forecast'
 import { span, spent, STRINGS, type Lang } from './i18n'
-import { cells, costText, GAP, modelSegs, SEP, signed, tokens, type Seg } from './text'
+import { cells, costText, cut, GAP, modelSegs, SEP, signed, tokens, type Seg } from './text'
 
 type Glyphs = { full: string; spare: string; empty: string }
 
@@ -66,16 +66,16 @@ export type Item = {
   even?: number
 }
 
-/** A part of the context or the last line; the highest `rank` goes first when space runs short. */
-export type Part = { segs: Seg[]; rank: number }
+/** A part of a line; the highest `rank` goes first when space runs short, one with a `short` form to that first. */
+export type Part = { segs: Seg[]; rank: number; short?: Seg[] }
 
 /** How much of each gauge the limits line has room for. */
 export type Fit = { isShort: boolean; notes: 'all' | 'forecast' | 'none'; bar: number }
 
 /**
- * What draws under the prompt, a line each: the context window, the limits,
- * and the rest (session, cache, last turn). An empty line is left out. Each
- * line is cut to fit the width, never wrapped.
+ * What draws under the prompt, a line each: the repository, the context window, the
+ * limits, the session (its cache, its last turn) and the other sessions. An empty line
+ * is left out. Each line is cut to fit the width, never wrapped.
  */
 export type Layout = {
   context?: Item
@@ -85,6 +85,7 @@ export type Layout = {
   fit: Fit
   other: Part[]
   repo: Part[]
+  peers: Part[]
   style: BarStyle
 }
 
@@ -109,13 +110,15 @@ export function gaugeText(x: Item, f: Fit, style: BarStyle): string {
 
 const partsText = (parts: readonly Part[]): string => parts.map(p => p.segs.map(x => x.text).join('')).join(SEP)
 
-/** Parts with the highest ranks dropped until `head` and the rest fit in `room` cells. */
+/** Parts with the highest ranks shortened or dropped until `head` and the rest fit in `room` cells. */
 function keepFitting(parts: readonly Part[], room: number, head: string): Part[] {
   const kept = [...parts]
   const width = () => cells([head, partsText(kept)].filter(Boolean).join(SEP))
   while (kept.length > 0 && width() > room) {
     const worst = kept.reduce((w, p, i) => (p.rank > (kept[w]?.rank ?? -1) ? i : w), 0)
-    kept.splice(worst, 1)
+    const { rank, short } = kept[worst]!
+    if (short) kept[worst] = { segs: short, rank }
+    else kept.splice(worst, 1)
   }
   return kept
 }
@@ -142,6 +145,7 @@ export function fit(l: Layout, room: number): Layout {
   out.fit = steps.find(fits) ?? (steps.at(-1) as Fit)
   out.other = keepFitting(l.other, room, '')
   out.repo = keepFitting(l.repo, room, '')
+  out.peers = keepFitting(l.peers, room, '')
   return out
 }
 
@@ -161,7 +165,7 @@ function repoParts(r: Repo, lang: Lang): Part[] {
   const branch = r.branch ?? t.detached(r.revision?.slice(0, 7) ?? '')
   const parts: Part[] = [
     { segs: [{ text: `${t.repo} ${r.name}`, dim: true }], rank: 2 },
-    { segs: [{ text: branch.length > BRANCH_CELLS ? `${branch.slice(0, BRANCH_CELLS - 1)}…` : branch, color: r.branch ? undefined : 'warning' }], rank: 0 },
+    { segs: [{ text: cut(branch, BRANCH_CELLS), color: r.branch ? undefined : 'warning' }], rank: 0 },
   ]
   if (r.isWorktree) parts.push({ segs: [{ text: t.worktree, dim: true }], rank: 5 })
   if (r.conflicts > 0) parts.push({ segs: [{ text: t.conflicts(r.conflicts), color: 'error' }], rank: 1 })
@@ -175,12 +179,39 @@ function repoParts(r: Repo, lang: Lang): Part[] {
   return parts
 }
 
+const NAME_CELLS = 24
+const NAMES_SHOWN = 2
+
+/** The other sessions' line: how many wait for their user, and which, then how many work or are done. */
+function peerParts(peers: readonly Peer[], lang: Lang): Part[] {
+  const t = STRINGS[lang].peers
+  const parts: Part[] = []
+  const add = (segs: Seg[], rank: number, short?: Seg[]) => {
+    const label: Seg[] = parts.length === 0 ? [{ text: `${t.label} `, dim: true }] : []
+    parts.push({ segs: [...label, ...segs], rank, ...(short && { short: [...label, ...short] }) })
+  }
+  const waiting = peers.filter(p => p.doing === 'waiting')
+  if (waiting.length > 0) {
+    const names = waiting.slice(0, NAMES_SHOWN).map(p => cut(p.name, NAME_CELLS))
+    const who = t.who(waiting.length > NAMES_SHOWN ? [...names, '…'] : names)
+    const reason = waiting.length === 1 ? (t.reasons[waiting[0]?.waitingFor ?? ''] ?? '') : ''
+    const count = t.waiting(waiting.length)
+    add([{ text: count + who + reason, color: 'warning' }], 0, [{ text: count, color: 'warning' }])
+  }
+  const busy = peers.filter(p => p.doing === 'busy').length
+  if (busy > 0) add([{ text: t.busy(busy), dim: true }], 1)
+  const idle = peers.filter(p => p.doing === 'idle').length
+  if (idle > 0) add([{ text: t.idle(idle), dim: true }], 2)
+  return parts
+}
+
 /**
  * The context line holds the window's gauge, tokens used, the distance to
  * auto-compaction, compactions, what the last turn added and the model; the
  * limits line every limit, with a reset time only on one that needs attention
- * or will run out first; the last line the session, the cache and the last
- * turn. Above them, in a repository, its branch and changes. `columns` cuts each line to fit (see `fit`).
+ * or will run out first; the next line the session, the cache and the last
+ * turn. Above them, in a repository, its branch and changes; below them, when there are
+ * any, the other sessions. `columns` cuts each line to fit (see `fit`).
  */
 export function layout(
   s: Snapshot,
@@ -200,6 +231,7 @@ export function layout(
     fit: { isShort: false, notes: 'all', bar: c.barWidth },
     other: [],
     repo: [],
+    peers: [],
     style: c.barStyle,
   }
   if (view === 'off') return out
@@ -277,6 +309,7 @@ export function layout(
     if (c.showLastTurn && turn) other.push({ segs: [{ text: `${t.lastTurn} ${spent(turn.durationMs, c.lang)}`, dim: true }], rank: 6 })
   }
   if (view === 'full' && c.showRepo && act?.repo) out.repo = repoParts(act.repo, c.lang)
+  if (view === 'full' && c.showOtherSessions && act?.peers) out.peers = peerParts(act.peers, c.lang)
   // The prompt's footer is indented, and a line that fills the row may wrap:
   // keep four cells back from the terminal's width.
   return fit(out, columns - 4)
@@ -292,5 +325,6 @@ export function layoutText(l: Layout): string[] {
   }
   if (l.limits.length > 0) lines.push(l.limits.map(x => gaugeText(x, l.fit, l.style)).join(GAP))
   if (l.other.length > 0) lines.push(partsText(l.other))
+  if (l.peers.length > 0) lines.push(partsText(l.peers))
   return lines
 }

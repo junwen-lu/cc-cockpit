@@ -27,6 +27,7 @@ the type check runs only on your machine, so run it before a pull request.
 | `hooks/turns.ts` | what each turn cost and used |
 | `hooks/speed.ts` | which reply a request's speed belongs to |
 | `hooks/repo.ts` | the repository the session is in |
+| `hooks/peers.ts` | the other sessions, and the `/gauge-sessions` report |
 | `hooks/ledger.ts` | recording the history |
 | `hooks/state.ts` | the state shared by the files above, and the settings in use |
 

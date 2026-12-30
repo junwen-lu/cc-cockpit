@@ -7,6 +7,7 @@ import { fetchAccount, forgetAccount, IDLE_MS, openAccount } from './endpoint'
 import { countAgents, countCompaction, estimateContext, refresh, syncModel, take } from './gauge'
 import { closeLedger, countSpent, keepHistory, openLedger, startSpending } from './ledger'
 import { chooseEffort, expectedEffort, followEffort, readModel, ultracodeOn } from './model'
+import { followPeers } from './peers'
 import { followRepo } from './repo'
 import { expectReply, startReplies, timeReply } from './speed'
 import { cfg, configure, readSnap, updateActivity, VIEW_KEY, writeLang, writeView } from './state'
@@ -50,6 +51,7 @@ async function openSession($: EngineInterface): Promise<void> {
   // Not waited for: the first turn is held until the session has started.
   void openAccount($).catch(ignore)
   void followRepo($).catch(ignore)
+  void followPeers($).catch(ignore)
 }
 
 /** Between turns; opens the session first when it is not: its state is empty until then. */
@@ -76,6 +78,7 @@ export const register: Register = (on, options) => {
       void tick($).catch(ignore)
       void countAgents($).catch(ignore)
       void followRepo($).catch(ignore)
+      void followPeers($).catch(ignore)
       void fetchAccount($, IDLE_MS).catch(ignore)
       // A long turn, or subagents working on after one.
       void keepHistory($).catch(ignore)
@@ -171,6 +174,7 @@ export const register: Register = (on, options) => {
     await keepLastTurn($, e.durationMs, e.usage)
     void fetchAccount($).catch(ignore)
     void followRepo($).catch(ignore)
+    void followPeers($).catch(ignore)
     await keepHistory($).catch(ignore)
     return result
   })

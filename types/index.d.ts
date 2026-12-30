@@ -39,6 +39,22 @@ export type Repo = {
   unpushed: number
 }
 
+/** Another session of the same user on this machine. */
+export type Peer = {
+  /** Its session id, else the short one. */
+  id: string
+  /** The short id `claude attach` takes; a background session's alone. */
+  shortId?: string
+  /** The name it goes by, else its folder's. */
+  name: string
+  folder: string
+  startedAt: number
+  /** `waiting`: for its user, who has to answer before it goes on. `idle`: done, for the next prompt. */
+  doing: 'waiting' | 'busy' | 'idle'
+  /** What it waits for, in Claude Code's words, when it says. */
+  waitingFor?: string
+}
+
 /** What the session has done, counted by the gauge. */
 export type Activity = {
   turns: number
@@ -63,6 +79,8 @@ export type Activity = {
   /** Compactions of the main conversation this session. */
   compactions?: number
   repo?: Repo
+  /** The other sessions; absent when they could not be listed. */
+  peers?: Peer[]
 }
 
 /** Readings of each limit, by kind, for the run-out forecast: [time ms, percent]. */

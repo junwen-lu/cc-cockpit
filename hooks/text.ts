@@ -13,7 +13,7 @@ export type Seg = {
 export const GAP = '   '
 export const SEP = ' · '
 
-/** Cells a string takes in a terminal: wide (CJK, fullwidth) characters take two. */
+/** Cells a string takes in a terminal: wide (CJK, fullwidth, emoji) characters take two. */
 export function cells(text: string): number {
   let n = 0
   for (const ch of text) {
@@ -25,10 +25,36 @@ export function cells(text: string): number {
       (c >= 0xf900 && c <= 0xfaff) ||
       (c >= 0xfe30 && c <= 0xfe4f) ||
       (c >= 0xff00 && c <= 0xff60) ||
-      (c >= 0xffe0 && c <= 0xffe6)
+      (c >= 0xffe0 && c <= 0xffe6) ||
+      (c >= 0x1f300 && c <= 0x1faff)
     n += isWide ? 2 : 1
   }
   return n
+}
+
+/** `text` in at most `most` cells, "…" where it was cut. */
+export function cut(text: string, most: number): string {
+  if (cells(text) <= most) return text
+  let kept = ''
+  for (const ch of text) {
+    if (cells(kept + ch) >= most) break
+    kept += ch
+  }
+  return `${kept.trimEnd()}…`
+}
+
+/** Rows as columns; those in `right` are set right. */
+export function table(rows: readonly (readonly string[])[], right: readonly number[] = []): string[] {
+  const widths = (rows[0] ?? []).map((_, i) => Math.max(...rows.map(r => cells(r[i] ?? ''))))
+  return rows.map(r =>
+    r
+      .map((text, i) => {
+        const space = ' '.repeat((widths[i] ?? 0) - cells(text))
+        return right.includes(i) ? space + text : text + space
+      })
+      .join('  ')
+      .trimEnd(),
+  )
 }
 
 /** "68k", "1.2k", "950", "1.2M". */
