@@ -23,9 +23,8 @@ jobs:
         with:
           node-version: 22
       # The tests run in Claude Code's own engine; they need no login and send no request.
-      - run: npm install -g @anthropic-ai/claude-code typescript@5
+      # No type check: only a signed-in session writes the engine's types it needs.
+      - run: npm install -g @anthropic-ai/claude-code
       - run: claude --version
       - run: claude plugin validate .
       - run: claude plugin test .
-      # The steps above write the engine's types to .claude-plugin/types.
-      - run: tsc -p .

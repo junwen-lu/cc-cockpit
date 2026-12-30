@@ -8,10 +8,11 @@ Bug reports, translations and pull requests are welcome.
 claude --plugin-dir ./        # a session with your copy loaded; saving a file reloads it
 claude plugin validate .
 claude plugin test .
-npx -p typescript@5 tsc -p .  # after a test or a session has written .claude-plugin/types
+npx -p typescript@5 tsc -p .  # once such a session has written .claude-plugin/types
 ```
 
-The tests need no login and send no request. CI runs the same checks on Linux, macOS and Windows.
+The tests need no login and send no request. CI validates and tests on Linux, macOS and Windows;
+the type check runs only on your machine, so run it before a pull request.
 
 ## Where things are
 
