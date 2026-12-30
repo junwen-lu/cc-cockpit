@@ -1,0 +1,36 @@
+name: Bug report
+description: A wrong figure, a broken line, an error
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: A screenshot or the lines as text helps. Leave out anything private.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to see it again
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: From `claude --version` and `claude plugin list`
+      placeholder: Claude Code 2.1.346, usage-gauge 0.12.12
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System and terminal
+      placeholder: macOS 15, iTerm2
+  - type: dropdown
+    id: account
+    attributes:
+      label: How is Claude Code billed?
+      options:
+        - Subscription (Pro, Max, Team, Enterprise)
+        - API key
+        - Bedrock, Vertex or Foundry
+        - A gateway or proxy

@@ -1,8 +1,8 @@
 {
   "name": "usage-gauge",
-  "version": "0.12.11",
+  "version": "0.12.12",
   "license": "MIT",
-  "description": "Colored usage rows under the prompt: context window, 5-hour, 7-day and per-model (Fable) limits, session activity, prompt cache lifetime and hit rate, and what the last turn cost; warnings near the limits, /gauge for details and /gauge-view to switch views.",
+  "description": "Claude Code usage under the prompt: context window, 5-hour, weekly and per-model limits with run-out forecasts, model and effort, session and prompt cache; and on each turn's end line its cost, output speed and tokens. Warns near the limits. /gauge for details, /gauge-view to switch views, /gauge-lang for the language.",
   "author": {
     "name": "junwen-lu",
     "url": "https://github.com/junwen-lu"
@@ -30,7 +30,7 @@
     "modelLimits": {
       "type": "boolean",
       "title": "Per-model limits",
-      "description": "Show per-model weekly limits (such as Fable) when your subscription has them. Reads your local Claude login token and sends it only to api.anthropic.com.",
+      "description": "Show per-model weekly limits when your subscription has them. Reads your local Claude login token and sends it only to api.anthropic.com. Not used with an API key, a gateway, Bedrock, Vertex or Foundry.",
       "default": true
     },
     "cacheWarnSeconds": {
@@ -109,6 +109,30 @@
       "title": "Speed under each reply",
       "description": "Under each piece of text Claude writes, show the output speed of the request that wrote it. A turn with a single reply shows it on the end line only.",
       "default": true
+    },
+    "speedWarn": {
+      "type": "number",
+      "title": "Slow speed (tok/s)",
+      "description": "An output speed under this is yellow. Models, providers and gateways differ: set it to what is slow for yours.",
+      "default": 50
+    },
+    "speedCritical": {
+      "type": "number",
+      "title": "Very slow speed (tok/s)",
+      "description": "An output speed under this is red.",
+      "default": 20
+    },
+    "costWarn": {
+      "type": "number",
+      "title": "Turn cost, yellow ($)",
+      "description": "A turn that cost this much or more is yellow on its end line.",
+      "default": 0.5
+    },
+    "costCritical": {
+      "type": "number",
+      "title": "Turn cost, red ($)",
+      "description": "A turn that cost this much or more is red on its end line.",
+      "default": 2
     },
     "language": {
       "type": "string",

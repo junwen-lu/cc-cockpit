@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { cells, DEFAULTS, layout, layoutText, record, runsOutIn, snapshot, type Config } from './format'
-import { nextLang, span } from './i18n'
+import { nextLang, pickLang, span, spent } from './i18n'
 
 const NOW = Date.parse('2026-12-30T10:00:00Z')
 const H = 3_600_000
@@ -143,4 +143,23 @@ test('language arguments', async () => {
   expect(nextLang('zh', 'English')).toBe('en')
   expect(nextLang('zh', 'auto')).toBe('auto')
   expect(nextLang('zh', 'fr')).toBeUndefined()
+})
+
+test('the language to start in: chosen, then the setting, then the locale', async () => {
+  expect(pickLang('zh', 'english', 'en_US.UTF-8')).toBe('zh')
+  expect(pickLang('auto', '简体中文', 'en_US.UTF-8')).toBe('zh')
+  expect(pickLang('auto', 'Simplified Chinese', undefined)).toBe('zh')
+  expect(pickLang('auto', 'zh-CN', undefined)).toBe('zh')
+  expect(pickLang('auto', 'french', 'zh_CN.UTF-8')).toBe('en')
+  expect(pickLang('auto', undefined, 'zh_CN.UTF-8')).toBe('zh')
+  expect(pickLang('auto', undefined, 'C.UTF-8')).toBe('en')
+  expect(pickLang('auto', undefined, undefined)).toBe('en')
+})
+
+test('spans and lengths, in both languages', async () => {
+  const D = 24 * H
+  expect([D + 4 * H + 5 * 60_000, 2 * H + 5 * 60_000, 3 * H + 60_000, 90_000, 45_000].map(ms => span(ms, 'en'))).toEqual(['1d4h', '2h05m', '4h', '2m', '45s'])
+  expect([D + 4 * H + 5 * 60_000, 2 * H + 5 * 60_000, 3 * H + 60_000, 90_000, 45_000].map(ms => span(ms, 'zh'))).toEqual(['1天4小时', '2小时5分', '4小时', '2分钟', '45秒'])
+  expect([26 * H + 3 * 60_000, 144_000, 45_000].map(ms => spent(ms, 'en'))).toEqual(['26h03m', '2m24s', '45s'])
+  expect([26 * H + 3 * 60_000, 144_000, 45_000].map(ms => spent(ms, 'zh'))).toEqual(['26小时3分', '2分24秒', '45秒'])
 })

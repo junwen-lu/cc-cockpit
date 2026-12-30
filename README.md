@@ -2,14 +2,15 @@
 
 English | [简体中文](README.zh-CN.md)
 
+[![test](https://github.com/junwen-lu/usage-gauge/actions/workflows/test.yml/badge.svg)](https://github.com/junwen-lu/usage-gauge/actions/workflows/test.yml)
+
 A Claude Code mod that keeps Claude's usage in view in three lines under the prompt's hint line:
 the context window, your limits, and the rest.
 
 ![usage-gauge under the Claude Code prompt](docs/screenshot-en.png)
 
 ```
-⏵⏵ bypass permissions on
-Context ▰▰▰▰▱ 72% · 286k / 400k used · 81k to auto-compact · compacted 1× · Opus 5.5
+Context ▰▰▰▰▱ 72% · 286k / 400k used · 81k to auto-compact · compacted 1× · Opus 5.6 (High)
 5-hour ▱▱▱▱▱ 5%   Weekly ▰▰▰▰▱ 72%   Fable weekly ▰▰▰▰▱ 89.5% runs out in ~17h · resets in 1d
 Session 33m · 2 turns · cache hits 99% · last turn 2m24s
 ```
@@ -17,7 +18,7 @@ Session 33m · 2 turns · cache hits 99% · last turn 2m24s
 In Chinese (by default it follows Claude Code's own language; switch any time with `/gauge-lang`):
 
 ```
-上下文 ▰▰▰▰▱ 72% · 已用 286k / 400k · 距自动压缩 81k · 已压缩1次 · Opus 5.5
+上下文 ▰▰▰▰▱ 72% · 已用 286k / 400k · 距自动压缩 81k · 已压缩1次 · Opus 5.6 (High)
 5小时额度 ▱▱▱▱▱ 5%   本周额度 ▰▰▰▰▱ 72%   Fable本周 ▰▰▰▰▱ 89.5% 约17小时后用完 · 1天后重置
 会话 33分钟 · 2轮对话 · 缓存命中 99% · 上一轮 2分24秒
 ```
@@ -26,7 +27,7 @@ In Chinese (by default it follows Claude Code's own language; switch any time wi
   `autoCompactWindow` when it is smaller than the model's window), tokens used, how far until auto-compaction, what the
   last turn added, how many times this session has compacted (yellow from 3: early details may
   be lost), and the model in its family's colour with the effort it runs at, such as
-  `Opus 5.5 (High)`, yellow at XHigh and Max. Both follow `/model` and `/effort` at once; an
+  `Opus 5.6 (High)`, yellow at XHigh and Max. Both follow `/model` and `/effort` at once; an
   effort picked for this session only, or a model's own default, shows from the next request. `(UltraCode)` shows when the
   `ultracode` setting is on (`--settings`); mods cannot see it when toggled in the `/effort` picker.
 - **Limits line**: your subscription's 5-hour and weekly windows, and per-model weekly limits such
@@ -60,7 +61,8 @@ Under each turn's end line, what the turn cost, its output speed, the tokens it 
 
 - **Speed**: the turn's output tokens over its requests' time, the wait for the first token
   included, tools and subagents not (`avg` when it made several requests, those that only call
-  tools count too); green from 50, yellow from 20, red below. Grey when
+  tools count too); green from 50, yellow from 20, red below (`speedWarn`, `speedCritical`: set them to what is
+  slow for your model and provider). Grey when
   the turn wrote under 100 tokens: the wait is then most of the time, and the figure says little.
 - **Tokens**: ↑ is new input (what the cache did not hold), ↓ is output, subagents' included. Input
   read from the cache is left out: it is cheap, and the whole conversation counts again at every
@@ -72,8 +74,8 @@ Under each turn's end line, what the turn cost, its output speed, the tokens it 
   clipboard; it turns into `✓ copied`. On the main screen clicks do not reach it, so the line
   reads `⧉ /copy`: Claude Code's own `/copy` copies the latest answer.
 - **Cost**: the session cost's growth over the turn, an estimate on a subscription. Green
-  under $0.50, yellow under $2, red from there. Hidden when `showCost` is `never`.
-- Only turns that end while the mod is loaded get the line. Turn it off with `turnFooter`.
+  under $0.50, yellow under $2, red from there (`costWarn`, `costCritical`). Hidden when `showCost` is `never`.
+- Only turns that end while the mod is loaded get the line, and it stays for the latest 200. Turn it off with `turnFooter`.
 
 ## Reminders
 
@@ -90,7 +92,7 @@ Type **`/gauge-view`** to switch views: with no argument it cycles **full** → 
 (the limits line alone) → **off**; or name one, `/gauge-view limits`. The choice is kept across
 sessions. It works while Claude is still answering.
 
-Type **`/gauge-lang`** to switch between Chinese and English: with no argument it toggles;
+Type **`/gauge-lang`** to switch the language: with no argument it takes the next one;
 `/gauge-lang zh`, `/gauge-lang en`, or `/gauge-lang auto` to follow Claude Code's language
 again. The choice is kept across sessions and outranks the `language` setting.
 
@@ -106,9 +108,22 @@ Per-model weekly limits such as Fable are not exposed to mods, so the gauge read
 the same endpoint Claude Code's `/usage` uses (`api.anthropic.com/api/oauth/usage`). To do
 that it reads your Claude Code login token on your machine (the macOS keychain item
 `Claude Code-credentials`, or `~/.claude/.credentials.json`) and sends it only to
-`api.anthropic.com`, at most once a minute after a turn and every 5 minutes otherwise. The
+`api.anthropic.com`: when a turn ends (at most every 20 seconds), at most once a minute during
+one, and every 5 minutes otherwise. The
 endpoint is undocumented and may change; if it fails, the per-model gauges simply stay
 hidden. Turn it off with the `modelLimits` setting.
+
+It is not asked when the session is billed elsewhere: Bedrock, Vertex or Foundry, an API key, a
+key helper or a gateway. The gauge then shows what Claude Code reports: context, cache, cost,
+speed and tokens. With `CLAUDE_CONFIG_DIR` set, only that folder's `.credentials.json` is read, as
+the default keychain item may be another account's; without that file the per-model gauges stay hidden.
+
+Nothing else leaves your machine: no analytics, no other host.
+
+## Compatibility
+
+Made for Claude Code's mods, and tested with 2.1.346. The gauges draw in the terminal and the desktop app; the
+turn end line in the terminal only. The tests run on Linux, macOS and Windows.
 
 ## Settings
 
@@ -128,6 +143,10 @@ Set these in `/config` (or when installing):
 | `barStyle` | shade | `shade` ▰▱, `block` █, `line` ━, `dots` ●○ |
 | `language` | auto | `auto` (Claude Code's language, then the locale), `zh`, `en` |
 | `refreshSeconds` | 30 | countdown refresh between turns |
+| `speedWarn` | 50 | an output speed under this is yellow, tok/s |
+| `speedCritical` | 20 | an output speed under this is red, tok/s |
+| `costWarn` | 0.5 | a turn's cost from this is yellow, $ |
+| `costCritical` | 2 | a turn's cost from this is red, $ |
 | `showSession` | true | session details on the last line |
 | `showLastTurn` | true | what the last turn added and took |
 | `turnFooter` | true | cost, output speed, tokens and a ⧉ copy button on each turn's end line |
@@ -157,6 +176,8 @@ claude --plugin-dir ./
 claude plugin validate .
 claude plugin test .
 ```
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says where things are and how to add a language.
 
 ## Changes
 

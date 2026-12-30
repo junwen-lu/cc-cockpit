@@ -1,4 +1,5 @@
-import { expect, test } from 'claude-code/testing'
+import type { On } from 'claude-code'
+import { expect, test, type Engine } from 'claude-code/testing'
 
 const NOW = Date.parse('2026-12-30T04:00:00Z')
 
@@ -21,10 +22,12 @@ test("a turn's end line shows its cost and copies its answer", async ($, on) => 
   })
   on('turn.complete', () => ({ text: '' }))
   on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
 
   on('session.measure', (_, e) => ({ changed: e.changed }))
   await $.session.measure({ context: { window: 400_000, tokens: 100_000, percent: 25 }, rateLimits: [], cost: { usd }, changed: ['cost'] })
   await $.prompt.submit({ text: 'hi', wait: false, origin: { kind: 'composer' } })
+  await $.turn.start({ text: 'hi', turnId: 't1' })
   usd = 1.62
   await $.turn.complete({ answer: 'the answer', durationMs: 8000, isAborted: false, turnId: 't1', reason: 'answer' })
 
@@ -46,10 +49,11 @@ test("a turn's end line shows its cost and copies its answer", async ($, on) => 
     plugin: 'usage-gauge',
     surface: 'terminal',
     component: 'TurnDuration',
+    requestId: 'line-1',
     props: { word: 'Baked', durationMs: 8000 },
     viewport: { columns: 120, rows: 40, isFullscreen: true },
   })
-  await full.press({ key: 'copy:8000' })
+  await full.press({ key: 'copy:line-1' })
   expect(copied).toEqual(['the answer'])
   expect(toasts).toContain("Copied this turn's answer")
   expect(JSON.stringify(await full.find({ type: 'Button' }))).toContain('✓ copied')
@@ -74,6 +78,7 @@ test('an end line drawn before the turn is recorded reads the turn afresh', asyn
   }))
   on('session.measure', (_, e) => ({ changed: e.changed }))
   on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('session.messages', () => ({
     value: [
       { role: 'user' as const, text: 'hi', toolUses: [] },
@@ -83,6 +88,7 @@ test('an end line drawn before the turn is recorded reads the turn afresh', asyn
   }))
   await $.session.measure({ context: { window: 400_000, tokens: 100_000, percent: 25 }, rateLimits: [], cost: { usd: 2 }, changed: ['cost'] })
   await $.prompt.submit({ text: 'hi', wait: false, origin: { kind: 'composer' } })
+  await $.turn.start({ text: 'hi', turnId: 't1' })
   now = NOW + 12_000
 
   const ui = await $.ui.mount({
@@ -203,6 +209,7 @@ test("a turn's end line shows its output speed: tokens over request time, tools 
   on('session.messages', () => ({ value: [{ role: 'assistant' as const, text: 'an answer', toolUses: [] }] }))
   on('session.measure', (_, e) => ({ changed: e.changed }))
   on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
   on('turn.step', async function* (_, e) {
     now += took
@@ -214,7 +221,10 @@ test("a turn's end line shows its output speed: tokens over request time, tools 
     const it = $.turn.step({ turnId, index: 0, model: 'claude-opus-5-6', messageCount: 1, agentId } as never)
     for await (const _ of it as AsyncIterable<unknown>) void _
   }
-  const prompt = () => $.prompt.submit({ text: 'hi', wait: false, origin: { kind: 'composer' } })
+  const prompt = async (turnId: string) => {
+    await $.prompt.submit({ text: 'hi', wait: false, origin: { kind: 'composer' } })
+    await $.turn.start({ text: 'hi', turnId })
+  }
   const done = (turnId: string, durationMs: number) =>
     $.turn.complete({ answer: 'an answer', durationMs, isAborted: false, turnId, reason: 'answer' })
   const line = async (durationMs: number) => {
@@ -224,7 +234,7 @@ test("a turn's end line shows its output speed: tokens over request time, tools 
     return text
   }
 
-  await prompt()
+  await prompt('t1')
   await step('t1', 100, 2000)
   now += 60_000 // a tool runs
   await step('t1', 700, 6000)
@@ -240,7 +250,7 @@ test("a turn's end line shows its output speed: tokens over request time, tools 
   // Too few tokens to judge by: its own speed, in grey; the line before keeps its own.
   now += 60_000
   const at = now
-  await prompt()
+  await prompt('t2')
   expect(await line(now - at)).not.toContain('tok/s')
   await step('t2', 4, 1500)
   await done('t2', 1500)
@@ -254,7 +264,7 @@ test("a turn's end line shows its output speed: tokens over request time, tools 
 })
 
 /** Runs requests and draws replies, on a clock of the test's own. */
-function replyKit($: Parameters<Parameters<typeof test>[1]>[0], on: Parameters<Parameters<typeof test>[1]>[1]) {
+function replyKit($: Engine, on: On) {
   let now = NOW
   let during: (() => Promise<unknown>) | undefined
   let reply = { answer: '', tokens: 0, ms: 0 }
@@ -327,4 +337,115 @@ test("an earlier message with the same text, or a subagent's, takes no speed", a
   expect(await draw('new', 'ok')).toContain('3 tok/s')
   await step('Agent text', 500, 1000, undefined, 'a1')
   expect(await draw('m4', 'Agent text')).not.toContain('tok/s')
+})
+
+/** Main-loop turns with their end lines: each turn costs $1 a request and writes `tokens`. */
+function turnKit($: Engine, on: On) {
+  let now = NOW
+  let usd = 0
+  let tokens = 0
+  const copied: string[] = []
+  on('clock.now', () => ({ value: now }))
+  on('clock.after', () => ({ value: undefined }))
+  on('session.usage', () => ({
+    value: { context: { window: 400_000, tokens: 100_000, percent: 25 }, rateLimits: [], cost: { usd }, startedAt: NOW },
+  }))
+  on('session.messages', () => ({ value: [{ role: 'assistant' as const, text: 'latest answer', toolUses: [] }] }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('ui.copy', (_, e) => {
+    copied.push(e.text)
+    return { value: { isCopied: true } }
+  })
+  on('turn.step', async function* (_, e) {
+    now += 1000
+    usd += 1
+    const usage = { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: tokens }
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage } as never
+  })
+  const submit = (turnId?: string) => $.prompt.submit({ text: 'hi', wait: false, origin: { kind: 'composer' }, turnId })
+  const start = (turnId: string) => $.turn.start({ text: 'hi', turnId })
+  const step = async (turnId: string, n: number) => {
+    tokens = n
+    for await (const _ of $.turn.step({ turnId, index: 0, model: 'claude-opus-5-6', messageCount: 1 } as never) as AsyncIterable<unknown>) void _
+    // What the session measures after each response.
+    await $.session.measure({ context: { window: 400_000, tokens: 100_000, percent: 25 }, rateLimits: [], cost: { usd }, changed: ['cost'] })
+  }
+  const complete = (turnId: string, durationMs: number, answer = turnId) =>
+    $.turn.complete({ answer, durationMs, isAborted: false, turnId, reason: 'answer' })
+  const line = async (requestId: string, durationMs: number, copies = false) => {
+    const ui = await $.ui.mount({
+      plugin: 'usage-gauge',
+      surface: 'terminal',
+      component: 'TurnDuration',
+      requestId,
+      props: { word: 'Baked', durationMs },
+      viewport: { columns: 120, rows: 40, isFullscreen: true },
+    } as never)
+    const text = JSON.stringify((await ui.find({ type: 'Box' })) ?? '')
+    if (copies) await ui.press({ key: `copy:${requestId}` })
+    await ui.unmount()
+    return text
+  }
+  return { submit, start, step, complete, line, copied, pass: (ms: number) => void (now += ms) }
+}
+
+test('a prompt typed during a turn does not restart its count', async ($, on) => {
+  const { submit, start, step, complete, line } = turnKit($, on)
+  await submit()
+  await start('t1')
+  await step('t1', 700)
+  await submit('t1') // typed while t1 runs
+  await step('t1', 200)
+  await complete('t1', 2000)
+  const drawn = await line('l1', 2000)
+  expect(drawn).toContain('$2.00')
+  expect(drawn).toContain('↓out 900')
+})
+
+test('a turn that starts without a prompt counts from its own start', async ($, on) => {
+  const { submit, start, step, complete, line } = turnKit($, on)
+  await submit()
+  await start('t1')
+  await step('t1', 700)
+  await complete('t1', 1000)
+  await start('t2')
+  await step('t2', 200)
+  await complete('t2', 1300)
+  const drawn = await line('l2', 1300)
+  expect(drawn).toContain('$1.00')
+  expect(drawn).toContain('↓out 200')
+})
+
+test("an end line never takes another turn's figures or answer", async ($, on) => {
+  const { start, step, complete, line, copied, pass } = turnKit($, on)
+  // Two turns of the very same length, their lines drawn as in a session: before the turn is recorded.
+  await start('t1')
+  await step('t1', 300)
+  expect(await line('l1', 1000)).toContain('↓out 300')
+  await complete('t1', 1000)
+  pass(60_000)
+  await start('t2')
+  await step('t2', 400)
+  expect(await line('l2', 1000)).toContain('↓out 400')
+  await complete('t2', 1000)
+  expect(await line('l1', 1000, true)).toContain('↓out 300')
+  expect(await line('l2', 1000, true)).toContain('↓out 400')
+  expect(copied).toEqual(['t1', 't2'])
+  // A line of a turn it did not see, nearly as long.
+  expect(await line('old', 1200)).not.toContain('↓out')
+})
+
+test('end lines keep their figures over a long session', async ($, on) => {
+  const { start, step, complete, line } = turnKit($, on)
+  for (let i = 0; i < 60; i++) {
+    await start(`t${i}`)
+    await step(`t${i}`, 100 + i)
+    await complete(`t${i}`, 1000 + i)
+  }
+  expect(await line('l0', 1000)).toContain('↓out 100')
+  expect(await line('l59', 1059)).toContain('↓out 159')
 })

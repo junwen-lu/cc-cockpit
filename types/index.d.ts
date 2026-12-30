@@ -75,8 +75,9 @@ export type Used = { input: number; output: number }
 /**
  * A main-loop turn that ended, for its end line: what it cost, its speed (`isAverage`
  * when over several requests), the tokens it used, subagents' too, and its answer.
+ * `line` is the end line drawn for it, when one was before the turn was recorded.
  */
-export type Ended = { durationMs: number; usd?: number; answer: string; isAverage?: boolean; used?: Used } & Partial<Speed>
+export type Ended = { durationMs: number; line?: string; usd?: number; answer: string; isAverage?: boolean; used?: Used } & Partial<Speed>
 
 declare module 'claude-code' {
   interface PluginState {
@@ -89,8 +90,9 @@ declare module 'claude-code' {
       pace: Shaped<Pace>
       ended: Shaped<Ended[]>
       replies: Shaped<Record<string, Speed>>
-      lang: 'zh' | 'en'
-      copied: number | null
+      /** `Lang` in hooks/i18n.ts, spelled out: this file may import nothing. */
+      lang: 'en' | 'zh'
+      copied: string | null
     }
   }
 }

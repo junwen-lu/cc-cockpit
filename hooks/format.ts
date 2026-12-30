@@ -1,7 +1,7 @@
 import type { PluginOptions, SessionMeasureInput } from 'claude-code'
 
 import type { Account, Activity, Limit, Pace, Snapshot, Speed, Turn, View } from '../types'
-import { spent, span, STRINGS, type Lang } from './i18n'
+import { isLang, spent, span, STRINGS, type Lang } from './i18n'
 
 export type Usage = Omit<SessionMeasureInput, 'changed'>
 
@@ -20,6 +20,10 @@ export type Config = {
   showLastTurn: boolean
   turnFooter: boolean
   replySpeed: boolean
+  speedWarn: number
+  speedCritical: number
+  costWarn: number
+  costCritical: number
   resetNotify: boolean
   language: 'auto' | Lang
   lang: Lang
@@ -40,6 +44,10 @@ export const DEFAULTS: Config = {
   showLastTurn: true,
   turnFooter: true,
   replySpeed: true,
+  speedWarn: 50,
+  speedCritical: 20,
+  costWarn: 0.5,
+  costCritical: 2,
   resetNotify: true,
   language: 'auto',
   lang: 'en',
@@ -66,9 +74,13 @@ export function readConfig(o: PluginOptions): Config {
     showLastTurn: typeof o.showLastTurn === 'boolean' ? o.showLastTurn : DEFAULTS.showLastTurn,
     turnFooter: typeof o.turnFooter === 'boolean' ? o.turnFooter : DEFAULTS.turnFooter,
     replySpeed: typeof o.replySpeed === 'boolean' ? o.replySpeed : DEFAULTS.replySpeed,
+    speedWarn: num(o.speedWarn, DEFAULTS.speedWarn, 0, 10_000),
+    speedCritical: num(o.speedCritical, DEFAULTS.speedCritical, 0, 10_000),
+    costWarn: num(o.costWarn, DEFAULTS.costWarn, 0, 10_000),
+    costCritical: num(o.costCritical, DEFAULTS.costCritical, 0, 10_000),
     resetNotify: typeof o.resetNotify === 'boolean' ? o.resetNotify : DEFAULTS.resetNotify,
-    language: o.language === 'zh' || o.language === 'en' ? o.language : 'auto',
-    lang: o.language === 'zh' ? 'zh' : 'en',
+    language: isLang(o.language) ? o.language : 'auto',
+    lang: isLang(o.language) ? o.language : DEFAULTS.lang,
   }
 }
 
@@ -184,19 +196,18 @@ export function usdText(usd: number): string {
   return usd < 0.005 ? '<$0.01' : `$${usd.toFixed(2)}`
 }
 
-/** A turn's cost as a colour: green under $0.50, yellow under $2, red from there. */
-export function usdColor(usd: number): 'success' | 'warning' | 'error' {
-  return usd < 0.5 ? 'success' : usd < 2 ? 'warning' : 'error'
+/** A turn's cost as a colour: yellow from `costWarn` dollars, red from `costCritical`. */
+export function usdColor(usd: number, c: Pick<Config, 'costWarn' | 'costCritical'>): 'success' | 'warning' | 'error' {
+  return usd >= c.costCritical ? 'error' : usd >= c.costWarn ? 'warning' : 'success'
 }
 
-/** The ended turn whose duration is nearest `ms`, within a second and a half. */
-export function endedNear<T extends { durationMs: number }>(list: readonly T[], ms: number): T | undefined {
-  let best: T | undefined
-  for (const x of list) {
-    const gap = Math.abs(x.durationMs - ms)
-    if (gap <= 1500 && (best === undefined || gap < Math.abs(best.durationMs - ms))) best = x
-  }
-  return best
+/**
+ * The only ended turn of exactly this length, for an end line no turn was
+ * recorded with. None when two could be: a wrong figure is worse than none.
+ */
+export function onlyOfLength<T extends { durationMs: number }>(list: readonly T[], ms: number): T | undefined {
+  const same = list.filter(x => x.durationMs === ms)
+  return same.length === 1 ? same[0] : undefined
 }
 
 export function costText(s: Snapshot): string {
@@ -204,16 +215,13 @@ export function costText(s: Snapshot): string {
 }
 
 
-function clock(iso: string): string {
+function clock(iso: string, days: readonly string[]): string {
   const d = new Date(iso)
   const pad = (n: number) => String(n).padStart(2, '0')
-  const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
   return `${days[d.getDay()]} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
 const k = (n: number): string => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n))
-
-/** The /gauge report, as Markdown. */
 
 /** "68k", "1.2k", "950", "1.2M". */
 export function tokens(n: number): string {
@@ -292,24 +300,28 @@ export type Seg = {
   dim?: true
 }
 
-/**
- * Output speed: green from 50 tokens a second, yellow from 20, red below. Of some
- * 2,000 real turns, about nine in ten ran at 50 or more and under 1% below 20.
- */
-export const speedColor = (tps: number): Seg['color'] => (tps >= 50 ? 'success' : tps >= 20 ? 'warning' : 'error')
+/** Output speed as a colour: yellow under `speedWarn` tokens a second, red under `speedCritical`. */
+export function speedColor(tps: number, c: Pick<Config, 'speedWarn' | 'speedCritical'>): 'success' | 'warning' | 'error' {
+  return tps < c.speedCritical ? 'error' : tps < c.speedWarn ? 'warning' : 'success'
+}
 
 /** A speed as drawn: in its colour, or grey when too short to judge by. */
-export const speedSeg = (x: Speed): Seg =>
-  x.isShort ? { text: `${x.tps} tok/s`, dim: true } : { text: `${x.tps} tok/s`, color: speedColor(x.tps) }
+export const speedSeg = (x: Speed, c: Pick<Config, 'speedWarn' | 'speedCritical'>): Seg =>
+  x.isShort ? { text: `${x.tps} tok/s`, dim: true } : { text: `${x.tps} tok/s`, color: speedColor(x.tps, c) }
 
-/** A model id Claude Code has no label for, as it labels the others: "claude-opus-5-6" is "Opus 5.6". */
+/**
+ * A model id Claude Code has no label for, as it labels the others: "claude-opus-5-6"
+ * is "Opus 5.6", and so are Bedrock's and Vertex's names for it
+ * ("us.anthropic.claude-opus-5-6-v1:0", "claude-opus-5-6@20261001"). Any other id is
+ * left as it is.
+ */
 export function modelName(model: string): string {
-  const m = /^claude-(opus|fable|sonnet|haiku)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(?:\[1m\])?$/.exec(model)
+  const m = /^(?:[a-z]+\.)?(?:anthropic\.)?claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:[-@]\d{8})?(?:-v\d+(?::\d+)?)?(?:\[1m\])?$/.exec(model)
   if (!m?.[1]) return model
   return `${m[1][0]?.toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}`
 }
 
-/** Each model family in a colour of its own. */
+/** Each model family in a colour of its own; one not named here draws grey. */
 const MODEL_COLOR: Record<string, Seg['color']> = { opus: 'claude', fable: 'merged', sonnet: 'suggestion', haiku: 'ide' }
 
 const EFFORT_NAME: Record<string, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'XHigh', max: 'Max' }
@@ -548,65 +560,6 @@ export function layoutText(l: Layout): string[] {
   return lines
 }
 
-const DETAILS = {
-  zh: {
-    title: '**Claude 用量**',
-    model: '模型',
-    context: '上下文',
-    tokensOf: (u: string, w: string) => `已用 ${u} / ${w} tokens`,
-    noReading: (w: string) => `还没有读数（窗口 ${w} tokens）`,
-    compaction: '自动压缩',
-    compactAt: (at: string, left: string | undefined) => `到 ${at} tokens 时压缩${left ? `（还差 ${left}）` : '（即将压缩）'}`,
-    noLimits: '没有额度数据（不是订阅账号，或还没有收到回复）',
-    used: (p: number) => `已用 ${p}%`,
-    resets: (when: string, left: string | undefined) => `，${when} 重置${left ? `（${left}后）` : ''}`,
-    cache: '提示缓存',
-    warm: (left: string) => `有效，${left}后过期`,
-    cold: '已过期',
-    miss: (c: string) => `；上次未命中原因：${c}`,
-    hit: '缓存命中率',
-    hitLine: (p: number, r: string, w: string, f: string) => `本会话 ${p}%（读取 ${r}，写入 ${w}，未走缓存 ${f}）`,
-    session: '会话',
-    sessionLine: (turns: number, tools: number, agents: number) =>
-      `${turns} 轮对话，${tools} 次工具调用${agents > 0 ? `，${agents} 个后台任务运行中` : ''}`,
-    last: '上一轮',
-    lastLine: (time: string, tools: number, ctx: string, tok: string) => `${time}，${tools} 次工具调用${ctx}${tok}`,
-    lastCtx: (d: string) => `，上下文 ${d}`,
-    lastTok: (i: string, c: string, o: string) => `，输入 ${i}（其中缓存 ${c}），输出 ${o}`,
-    cost: '花费',
-    costSub: '（估算；订阅额度内的用量不单独计费）',
-    costApi: '（估算，不是账单）',
-  },
-  en: {
-    title: '**Claude usage**',
-    model: 'Model',
-    context: 'Context',
-    tokensOf: (u: string, w: string) => `${u} / ${w} tokens used`,
-    noReading: (w: string) => `no reading yet (window ${w} tokens)`,
-    compaction: 'Auto-compaction',
-    compactAt: (at: string, left: string | undefined) => `at ${at} tokens${left ? ` (${left} to go)` : ' (due now)'}`,
-    noLimits: 'none reported (not on a subscription, or no response yet)',
-    used: (p: number) => `${p}% used`,
-    resets: (when: string, left: string | undefined) => `, resets ${when}${left ? ` (in ${left})` : ''}`,
-    cache: 'Prompt cache',
-    warm: (left: string) => `warm, expires in ${left}`,
-    cold: 'cold',
-    miss: (c: string) => `; last miss: ${c}`,
-    hit: 'Cache hit rate',
-    hitLine: (p: number, r: string, w: string, f: string) => `${p}% this session (read ${r}, written ${w}, uncached ${f})`,
-    session: 'Session',
-    sessionLine: (turns: number, tools: number, agents: number) =>
-      `${turns} turns, ${tools} tool calls${agents > 0 ? `, ${agents} background tasks running` : ''}`,
-    last: 'Last turn',
-    lastLine: (time: string, tools: number, ctx: string, tok: string) => `${time}, ${tools} tool calls${ctx}${tok}`,
-    lastCtx: (d: string) => `, context ${d}`,
-    lastTok: (i: string, c: string, o: string) => `, ${i} in (${c} cached), ${o} out`,
-    cost: 'Cost',
-    costSub: ' (estimate; usage inside a subscription is not billed)',
-    costApi: ' (estimate, not your bill)',
-  },
-} as const
-
 /** The /gauge report, as Markdown. */
 export function details(
   s: Snapshot,
@@ -617,13 +570,13 @@ export function details(
   act?: Activity | null,
   turn?: Turn | null,
 ): string {
-  const D = DETAILS[c.lang]
+  const D = STRINGS[c.lang].details
   const limits = allLimits(s, a)
   const lines: string[] = [D.title, '']
-  const row = (name: string, text: string) => lines.push(`- **${name}**${c.lang === 'zh' ? '：' : ': '}${text}`)
+  const row = (name: string, text: string) => lines.push(`- **${name}**${D.colon}${text}`)
   if (act?.model) row(D.model, modelName(act.model))
   if (s.ctx !== undefined) {
-    row(D.context, `${s.ctx}%${s.ctxTokens !== undefined ? `${c.lang === 'zh' ? '，' : ', '}${D.tokensOf(tokens(s.ctxTokens), tokens(s.ctxWindow))}` : ''}`)
+    row(D.context, `${s.ctx}%${s.ctxTokens !== undefined ? `${D.comma}${D.tokensOf(tokens(s.ctxTokens), tokens(s.ctxWindow))}` : ''}`)
     for (const cat of categories.filter(x => x.tokens > 0)) lines.push(`  - ${cat.name}: ${tokens(cat.tokens)}`)
     if (act?.compactAt !== undefined && s.ctxTokens !== undefined) {
       const left = act.compactAt - s.ctxTokens
@@ -634,7 +587,7 @@ export function details(
   }
   if (limits.length === 0) row(nameOf({ kind: 'five_hour' }, c.lang), D.noLimits)
   for (const l of limits) {
-    const when = l.resetsAt ? D.resets(clock(l.resetsAt), resetSpan(l, s.at, c.lang)) : ''
+    const when = l.resetsAt ? D.resets(clock(l.resetsAt, D.days), resetSpan(l, s.at, c.lang)) : ''
     row(nameOf(l, c.lang), `${D.used(l.percent)}${when}`)
   }
   if (s.cache) {

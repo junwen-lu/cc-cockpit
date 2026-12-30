@@ -2,8 +2,8 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionUsage, Timer } from 'claude-code'
 
 import type { Ended, Snapshot, Speed, Turn, Used, View } from '../types'
-import { parseAccount, tokenFrom, USAGE_URL } from './account'
-import { nextLang, pickLang, STRINGS, type Lang } from './i18n'
+import { credentialsDir, parseAccount, tokenFrom, USAGE_URL, usesOwnBilling } from './account'
+import { isLang, LANGS, nextLang, pickLang, STRINGS, type Lang } from './i18n'
 import {
   allLimits,
   bar,
@@ -11,7 +11,7 @@ import {
   crossings,
   DEFAULTS,
   details,
-  endedNear,
+  onlyOfLength,
   GAP,
   label,
   layout,
@@ -55,12 +55,12 @@ const pace = atom({ plugin: 'usage-gauge', key: 'pace' } as const, {}, { shape: 
 const lastTurn = atom({ plugin: 'usage-gauge', key: 'turn' } as const, null, { shape: 'turn-1' })
 /** The latest main-loop turns, newest last, for their end lines. */
 const ended = atom({ plugin: 'usage-gauge', key: 'ended' } as const, [] as Ended[], { shape: 'ended-1' })
-const ENDED_KEEP = 30
+const ENDED_KEEP = 200
 /** The speed of the request that wrote each reply on screen, by message id. */
 const replies = atom({ plugin: 'usage-gauge', key: 'replies' } as const, {} as Record<string, Speed>, { shape: 'replies-1' })
 const REPLIES_KEEP = 500
-/** The end line whose answer was last copied (its duration), drawn as copied. */
-const copiedTurn = atom({ plugin: 'usage-gauge', key: 'copied' } as const, null as number | null)
+/** The end line whose answer was last copied, drawn as copied. */
+const copiedLine = atom({ plugin: 'usage-gauge', key: 'copied' } as const, null as string | null)
 
 // The usage endpoint is polled at most this often after a turn, and between turns this often.
 const ACCOUNT_MIN_MS = 20_000
@@ -76,7 +76,7 @@ let cacheWarnedFor: number | undefined
 let accountAt = 0
 // Reset reminders armed, by limit kind and reset time.
 const armedResets = new Set<string>()
-// The figures when the person's prompt went in, for the last turn's deltas.
+// The figures when the turn began, for the last turn's deltas.
 let base: { ctxTokens?: number; usd?: number; tools: number; limits: Map<string, number> } | undefined
 
 // seed: remember warnings without showing them; warn: toast new ones; quiet: neither.
@@ -132,9 +132,9 @@ async function refresh($: EngineInterface, mode: Mode): Promise<void> {
   await take($, await $.session.usage(), mode)
 }
 
-// Output tokens and request time of the latest turn, for its speed; `at` is its first
-// request, `replies` how many of its `requests` wrote text.
-let speed: { turnId: string; at: number; tokens: number; ms: number; requests: number; replies: number } | undefined
+// Output tokens and request time of the latest turn, for its speed; `replies` is how
+// many of its `requests` wrote text.
+let speed: { turnId: string; tokens: number; ms: number; requests: number; replies: number } | undefined
 // Under this many tokens the wait for the first one is most of the time.
 const SPEED_MIN_TOKENS = 100
 
@@ -244,18 +244,26 @@ async function cacheDue($: EngineInterface, at: number): Promise<void> {
   $.ui.toast(STRINGS[cfg.lang].cacheExpiring(secs))
 }
 
-// Claude Code's own login: the macOS keychain, else its credentials file.
+/** The locale programs here follow: the first set of the three POSIX names. Windows sets none. */
+async function localeOf($: EngineInterface): Promise<string | undefined> {
+  return (await $.env.get('LC_ALL')) || (await $.env.get('LC_MESSAGES')) || (await $.env.get('LANG')) || undefined
+}
+
+// Claude Code's own login: the macOS keychain, else its credentials file. With a
+// config folder of its own (CLAUDE_CONFIG_DIR) the default keychain item is another
+// account's, so only that folder's file is read.
 async function readToken($: EngineInterface): Promise<string | undefined> {
+  const custom = await $.env.get('CLAUDE_CONFIG_DIR')
   const { sysname } = await $.session.machine()
-  if (sysname === 'Darwin') {
+  if (sysname === 'Darwin' && !custom) {
     const ran = await $.process.run(['security', 'find-generic-password', '-s', 'Claude Code-credentials', '-w'], {
       timeoutMs: 5000,
     })
     const token = ran.exitCode === 0 ? tokenFrom(ran.stdout) : undefined
     if (token) return token
   }
-  const dir = (await $.env.get('CLAUDE_CONFIG_DIR')) ?? `${(await $.env.get('HOME')) ?? ''}/.claude`
-  const file = await $.fs.read(`${dir}/.credentials.json`).catch(() => undefined)
+  const dir = credentialsDir(custom, (await $.env.get('HOME')) || (await $.env.get('USERPROFILE')))
+  const file = dir ? await $.fs.read(`${dir}/.credentials.json`).catch(() => undefined) : undefined
   return typeof file === 'string' ? tokenFrom(file) : undefined
 }
 
@@ -266,6 +274,21 @@ async function fetchAccount($: EngineInterface, isForced: boolean): Promise<void
   const now = await $.clock.now()
   if (now - accountAt < (isForced ? ACCOUNT_MIN_MS : 60_000)) return
   accountAt = now
+  // Billed elsewhere, a stored login's limits are not this session's.
+  const billing = {
+    clouds: [
+      await $.env.get('CLAUDE_CODE_USE_BEDROCK'),
+      await $.env.get('CLAUDE_CODE_USE_VERTEX'),
+      await $.env.get('CLAUDE_CODE_USE_FOUNDRY'),
+    ],
+    keys: [
+      await $.env.get('ANTHROPIC_API_KEY'),
+      await $.env.get('ANTHROPIC_AUTH_TOKEN'),
+      await $.env.get('ANTHROPIC_BASE_URL'),
+      await $.settings.read({ key: 'apiKeyHelper' }).catch(() => undefined),
+    ],
+  }
+  if (usesOwnBilling(billing, ((await read($, snap))?.limits.length ?? 0) > 0)) return
   const token = await readToken($)
   if (!token) return
   const res = await $.http.fetch(USAGE_URL, {
@@ -311,28 +334,56 @@ function countUsed(u: { input_tokens: number; cache_creation_input_tokens: numbe
   }
 }
 
-/** When the latest prompt was sent, and the session's cost and tokens then. */
-let turnStart: { at: number; usd?: number; used: Used } | undefined
+/**
+ * The main loop's turn under way: when it began, the session's cost and tokens
+ * then, and the end line drawn for it, which comes just before `turn.complete`.
+ * From `turn.start`, not the prompt: one typed during a turn joins that turn,
+ * and a turn can start without one.
+ */
+let running: { turnId: string; at: number; usd?: number; used: Used; line?: { id: string; durationMs: number } } | undefined
 
 const usedSince = (from: Used): Used | undefined =>
   used.output > from.output ? { input: used.input - from.input, output: used.output - from.output } : undefined
 
+// End lines of turns this mod did not see: never the turn under way's.
+const strangers = new Set<string>()
+
+/** The turn an end line closes: the one it was drawn for, the one just ending, or the only one of its length. */
+async function turnOf($: EngineInterface, id: string, durationMs: number): Promise<Ended | undefined> {
+  const list = await read($, ended)
+  const own = list.findLast(x => x.line === id)
+  if (own) return own
+  const now = strangers.has(id) ? undefined : await turnNow($, id, durationMs)
+  if (!now) strangers.add(id)
+  return now ?? onlyOfLength(list, durationMs)
+}
+
 /**
  * The turn that just ended, read afresh: for an end line drawn before
- * `turn.complete` has recorded it. Only the line of the latest turn, whose
- * duration matches the time since the prompt, gets one.
+ * `turn.complete` has recorded it. Its duration matches the time since the turn
+ * began; any other line is an earlier turn's.
  */
-async function turnNow($: EngineInterface, durationMs: number): Promise<Ended | undefined> {
-  if (!turnStart) return undefined
+async function turnNow($: EngineInterface, id: string, durationMs: number): Promise<Ended | undefined> {
+  if (!running) return undefined
   const now = await $.clock.now()
-  if (Math.abs(now - turnStart.at - durationMs) > 5000) return undefined
+  if (Math.abs(now - running.at - durationMs) > 1500) return undefined
+  running.line = { id, durationMs }
   const rows = await $.session.messages({ last: 40 })
   if ('deny' in rows) return undefined
   const answer = [...rows].reverse().find(m => m.role === 'assistant' && m.text.trim() !== '')?.text ?? ''
-  const u = await $.session.usage()
-  const usd = turnStart.usd !== undefined && u.cost?.usd !== undefined ? u.cost.usd - turnStart.usd : undefined
-  // A turn that sent no request leaves the turn before's figures here.
-  return { durationMs, usd, answer, used: usedSince(turnStart.used), ...(speed && speed.at >= turnStart.at ? turnSpeed(speed) : undefined) }
+  return { durationMs, answer, ...(await turnFigures($)) }
+}
+
+/** What the turn under way has cost and used so far, and its speed. */
+async function turnFigures($: EngineInterface, u?: Usage): Promise<Partial<Ended>> {
+  if (!running) return {}
+  const { turnId, usd: from, used: before } = running
+  const usd = (u ?? (await $.session.usage())).cost?.usd
+  return {
+    usd: from !== undefined && usd !== undefined ? usd - from : undefined,
+    used: usedSince(before),
+    ...(speed?.turnId === turnId ? turnSpeed(speed) : undefined),
+  }
 }
 
 export const register: Register = (on, options) => {
@@ -342,10 +393,10 @@ export const register: Register = (on, options) => {
     const result = await next(e)
     // Follow Claude Code's own language unless the person chose one.
     const setting = await $.settings.read({ key: 'language' }).catch(() => undefined)
-    autoLang = pickLang(cfg.language, setting, await $.env.get('LANG'))
+    autoLang = pickLang(cfg.language, setting, await localeOf($))
     // A language chosen with /gauge-lang, in this session or an earlier one.
     const chosen = await $.store.get(LANG_KEY)
-    cfg = { ...cfg, lang: chosen === 'zh' || chosen === 'en' ? chosen : autoLang }
+    cfg = { ...cfg, lang: isLang(chosen) ? chosen : autoLang }
     await update($, langNow, () => cfg.lang)
     // The gauges draw under the prompt; clear any status line an older
     // version of this mod left behind.
@@ -362,8 +413,8 @@ export const register: Register = (on, options) => {
     })
     await $.command.register({
       name: 'gauge-lang',
-      description: 'Switch the usage gauges between Chinese and English (no argument toggles; auto follows settings)',
-      argumentHint: '[zh|en|auto]',
+      description: 'Switch the language of the usage gauges (no argument takes the next one; auto follows settings)',
+      argumentHint: `[${LANGS.join('|')}|auto]`,
       immediate: true,
     })
     // The view chosen in an earlier session.
@@ -400,12 +451,14 @@ export const register: Register = (on, options) => {
     return result
   })
 
-  on('prompt.submit', async ($, e, next) => {
+  on('turn.start', async ($, e, next) => {
+    if (e.agentId !== undefined) return next(e)
     const s = await read($, snap)
-    turnStart = { at: await $.clock.now(), usd: s?.usd, used }
+    const usd = (await $.session.usage()).cost?.usd
+    running = { turnId: e.turnId, at: await $.clock.now(), usd, used }
     base = {
       ctxTokens: s?.ctxTokens,
-      usd: s?.usd,
+      usd,
       tools: (await read($, activity)).tools,
       limits: limitPercents(s, await read($, account)),
     }
@@ -445,7 +498,7 @@ export const register: Register = (on, options) => {
     const took = (await $.clock.now()) - sentAt
     const tokens = result.usage?.output_tokens ?? 0
     if (tokens > 0 && took > 0) {
-      if (speed?.turnId !== e.turnId) speed = { turnId: e.turnId, at: sentAt, tokens: 0, ms: 0, requests: 0, replies: 0 }
+      if (speed?.turnId !== e.turnId) speed = { turnId: e.turnId, tokens: 0, ms: 0, requests: 0, replies: 0 }
       speed.tokens += tokens
       speed.ms += took
       speed.requests++
@@ -463,12 +516,12 @@ export const register: Register = (on, options) => {
     const result = await next(e)
     await syncModel($).catch(() => undefined)
     return result
-  })
+  }).catch(($, e, next) => next(e))
   on('config.set', async ($, e, next) => {
     const result = await next(e)
     if (e.key === 'model') await syncModel($).catch(() => undefined)
     return result
-  })
+  }).catch(($, e, next) => next(e))
   // /effort: a level named (unless the environment pins one), else what the picker saved.
   on('command.run', { command: 'effort' }, async ($, e, next) => {
     const result = await next(e)
@@ -478,7 +531,7 @@ export const register: Register = (on, options) => {
     const ultracode = await ultracodeOn($)
     await update($, activity, a => ({ ...a, effort, ultracode })).catch(() => undefined)
     return result
-  })
+  }).catch(($, e, next) => next(e))
 
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
@@ -496,9 +549,10 @@ export const register: Register = (on, options) => {
     if (e.agentId !== undefined) return result
     const u = await $.session.usage({ breakdown: 'summary' })
     // Before anything slow: the turn's end line may be drawing now.
-    const spent = turnStart?.usd !== undefined && u.cost?.usd !== undefined ? u.cost.usd - turnStart.usd : undefined
-    const ran = speed?.turnId === e.turnId ? turnSpeed(speed) : undefined
-    await update($, ended, list => [...list, { durationMs: e.durationMs, usd: spent, answer: e.answer, used: turnStart && usedSince(turnStart.used), ...ran }].slice(-ENDED_KEEP))
+    const figures = running?.turnId === e.turnId ? await turnFigures($, u) : {}
+    const line = running?.line?.durationMs === e.durationMs ? running.line.id : undefined
+    running = undefined
+    await update($, ended, list => [...list, { durationMs: e.durationMs, line, answer: e.answer, ...figures }].slice(-ENDED_KEEP))
     const b = u.context.breakdown
     await update($, activity, a => ({
       ...a,
@@ -571,7 +625,7 @@ export const register: Register = (on, options) => {
 
   on('command.run', { command: 'gauge-lang' }, async ($, e) => {
     const want = nextLang(cfg.lang, e.args)
-    if (!want) return { text: STRINGS[cfg.lang].langUnknown(e.args.trim()), isTextDisplayOnly: true }
+    if (!want) return { text: STRINGS[cfg.lang].langUnknown(e.args.trim(), LANGS), isTextDisplayOnly: true }
     const lang = want === 'auto' ? autoLang : want
     cfg = { ...cfg, lang }
     if (want === 'auto') await $.store.delete(LANG_KEY)
@@ -595,24 +649,25 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'TurnDuration' }, async ($, e, next) => {
     const line = await next(e)
     if (!cfg.turnFooter || e.surface !== 'terminal' || e.props.waitingFor) return line
-    const turn = endedNear(await read($, ended), e.props.durationMs) ?? (await turnNow($, e.props.durationMs))
+    const id = e.requestId
+    const turn = await turnOf($, id, e.props.durationMs)
     if (!turn) return line
     const t = STRINGS[await read($, langNow)]
     const usd = turn.usd !== undefined && turn.usd > 0 && cfg.showCost !== 'never' ? turn.usd : undefined
     const answer = turn.answer
-    const ran = turn.tps !== undefined ? speedSeg({ tps: turn.tps, isShort: turn.isShort }) : undefined
+    const ran = turn.tps !== undefined ? speedSeg({ tps: turn.tps, isShort: turn.isShort }, cfg) : undefined
     const { Box, Button, Text } = $.ui.resolve(e)
     // A click reaches a Button only in the fullscreen terminal; on the main
     // screen the line points to /copy, which copies the latest answer.
     const isClickable = e.viewport?.isFullscreen === true
-    const isCopied = (await read($, copiedTurn)) === turn.durationMs
+    const isCopied = (await read($, copiedLine)) === id
     // A line of its own under the end line, lined up with its text.
     return (
       <Box flexDirection="column">
         {line}
         <Box flexDirection="row" paddingLeft={2}>
           {usd !== undefined && <Text dimColor>{t.turnCost}</Text>}
-          {usd !== undefined && <Text color={usdColor(usd)}>{usdText(usd)}</Text>}
+          {usd !== undefined && <Text color={usdColor(usd, cfg)}>{usdText(usd)}</Text>}
           {usd !== undefined && ran && <Text dimColor>{SEP}</Text>}
           {ran && turn.isAverage && <Text dimColor>{t.average}</Text>}
           {ran && (ran.color ? <Text color={ran.color}>{ran.text}</Text> : <Text dimColor>{ran.text}</Text>)}
@@ -624,13 +679,13 @@ export const register: Register = (on, options) => {
           {(usd !== undefined || ran || turn.used) && answer && <Text>{'     '}</Text>}
           {answer && isClickable && (
             <Button
-              key={`copy:${turn.durationMs}`}
+              key={`copy:${id}`}
               plain
               dimColor
               label={isCopied ? t.copiedMark : t.copy}
               onPress={async press => {
                 const done = await $.ui.copy({ text: answer, surface: press.surface })
-                if (done.isCopied) await update($, copiedTurn, () => turn.durationMs)
+                if (done.isCopied) await update($, copiedLine, () => id)
                 await $.ui.toast(done.isCopied ? t.copied : t.copyFailed(done.reason))
               }}
             />
@@ -656,7 +711,7 @@ export const register: Register = (on, options) => {
     }
     const own = (await read($, replies))[id] ?? claimedLate.get(id)
     if (!own) return drawn
-    const seg = speedSeg(own)
+    const seg = speedSeg(own, cfg)
     const { Box, Text } = $.ui.resolve(e)
     return (
       <Box flexDirection="column">

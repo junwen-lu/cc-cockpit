@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.12.12 — 2026-12-30
+
+- A turn's cost and tokens count from when the turn starts. A message sent while Claude was still
+  answering restarted the count, so the end line showed too little.
+- An end line shows its own turn's figures and copies its own answer, even when another turn took
+  as long, and keeps them for the latest 200 turns instead of 30. When the turn is not certain it
+  shows nothing.
+- New settings for the colours: `speedWarn`, `speedCritical`, `costWarn`, `costCritical`.
+- The login token is not read and the usage endpoint not asked when the session is billed
+  elsewhere: Bedrock, Vertex, Foundry, an API key, a key helper or a gateway.
+- With `CLAUDE_CONFIG_DIR` set, the default account's login is no longer read from the macOS keychain.
+- Bedrock's and Vertex's model names read as the others (`Opus 5.6`); new model families get a name.
+- The locale comes from `LC_ALL`, `LC_MESSAGES`, then `LANG`; weekdays in `/gauge` follow the language.
+- Every word shown is in one table, so a language can be added in one place (see `CONTRIBUTING.md`).
+- The tests run on GitHub at every push.
+
 ## 0.12.11 — 2026-12-30
 
 - The end line shows the tokens a turn used, such as `↑in 9.1k ↓out 5.3k`: new input and output,

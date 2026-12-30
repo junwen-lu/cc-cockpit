@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { parseAccount, tokenFrom } from './account'
+import { credentialsDir, parseAccount, tokenFrom, usesOwnBilling } from './account'
 import { DEFAULTS, crossings, gauges, snapshot } from './format'
 
 const NOW = Date.parse('2026-12-30T10:00:00Z')
@@ -73,4 +73,20 @@ test('before the engine reports, the account windows stand in', async () => {
   const a = parseAccount(BODY, NOW)
   const s = snapshot({ context: { window: 400_000 }, rateLimits: [] }, NOW, NOW)
   expect(gauges(s, DEFAULTS, a).map(g => g.label)).toEqual(['5h', '7d', 'Fable'])
+})
+
+test('a session billed elsewhere does not show the stored login\'s limits', async () => {
+  const none = { clouds: [undefined], keys: [undefined] }
+  expect(usesOwnBilling(none, false)).toBe(false)
+  expect(usesOwnBilling({ ...none, clouds: [undefined, '1'] }, true)).toBe(true)
+  expect(usesOwnBilling({ ...none, clouds: ['0', 'false'] }, false)).toBe(false)
+  expect(usesOwnBilling({ ...none, keys: [undefined, 'k'] }, false)).toBe(true)
+  // A key set but not used: the session reports subscription limits.
+  expect(usesOwnBilling({ ...none, keys: ['k'] }, true)).toBe(false)
+})
+
+test('the credentials folder: the custom one, else the home\'s', async () => {
+  expect(credentialsDir('/work/claude', '/home/me')).toBe('/work/claude')
+  expect(credentialsDir(undefined, 'C:\\Users\\me')).toBe('C:\\Users\\me/.claude')
+  expect(credentialsDir(undefined, undefined)).toBeUndefined()
 })

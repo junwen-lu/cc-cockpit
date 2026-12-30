@@ -1,103 +1,22 @@
-export type Lang = 'zh' | 'en'
-
-/** Picks the language: an explicit one, else Claude Code's `language` setting, else the locale. */
 /**
- * The language `/gauge-lang` asks for: `zh`, `en`, `auto` (follow the
- * settings again), or, with no argument, the other one of the two.
+ * Every word the gauge shows, by language. To add a language: write its entry in
+ * `STRINGS`, typed `Strings`, so the type check lists what is missing, and add its
+ * code to `lang` in `types/index.d.ts` and to `language`'s options in
+ * `.claude-plugin/plugin.json`.
  */
-export function nextLang(current: Lang, arg: string): Lang | 'auto' | undefined {
-  const a = arg.trim().toLowerCase()
-  if (a === '') return current === 'zh' ? 'en' : 'zh'
-  if (['zh', 'cn', 'chinese', '中文', '简体中文'].includes(a)) return 'zh'
-  if (['en', 'english', '英文'].includes(a)) return 'en'
-  if (a === 'auto' || a === '自动') return 'auto'
-  return undefined
-}
 
-export function pickLang(option: unknown, setting: unknown, locale: string | undefined): Lang {
-  if (option === 'zh' || option === 'en') return option
-  const s = typeof setting === 'string' ? setting.toLowerCase() : ''
-  if (/[一-鿿]/.test(s) || s.startsWith('zh') || s.includes('chinese')) return 'zh'
-  if (s) return 'en'
-  return locale?.toLowerCase().startsWith('zh') ? 'zh' : 'en'
-}
+type Parts = { d: number; h: number; m: number; s: number }
 
-function parts(ms: number): { d: number; h: number; m: number; s: number } {
-  const sec = Math.max(0, Math.round(ms / 1000))
-  return { d: Math.floor(sec / 86400), h: Math.floor((sec % 86400) / 3600), m: Math.floor((sec % 3600) / 60), s: sec % 60 }
-}
+const pad = (n: number): string => String(n).padStart(2, '0')
 
-/** A span to a reset or an expiry, coarse: "1天4小时", "3小时30分", "12分" / "1d4h", "3h30m", "12m". */
-export function span(ms: number, lang: Lang): string {
-  // Round up to the minute, so a reset is never shown sooner than it is.
-  const { d, h, m, s } = parts(ms >= 60_000 ? Math.ceil(ms / 60_000) * 60_000 : ms)
-  // From three hours on, minutes only clutter: round up to the hour.
-  const hh = h + (h >= 3 && m > 0 ? 1 : 0)
-  const mm = h >= 3 ? 0 : m
-  if (lang === 'zh') {
-    if (d > 0) return `${d}天${h > 0 ? `${h}小时` : ''}`
-    if (hh > 0) return `${hh}小时${mm > 0 ? `${mm}分` : ''}`
-    if (m > 0) return `${m}分钟`
-    return `${s}秒`
-  }
-  if (d > 0) return `${d}d${h > 0 ? `${h}h` : ''}`
-  if (hh > 0) return `${hh}h${mm > 0 ? `${String(mm).padStart(2, '0')}m` : ''}`
-  if (m > 0) return `${m}m`
-  return `${s}s`
-}
-
-/** A length of time already spent, precise: "2分24秒", "45秒", "1小时3分" / "2m24s". */
-export function spent(ms: number, lang: Lang): string {
-  const { d, h, m, s } = parts(ms)
-  const hours = d * 24 + h
-  if (lang === 'zh') {
-    if (hours > 0) return `${hours}小时${m}分`
-    if (m > 0) return `${m}分${s}秒`
-    return `${s}秒`
-  }
-  if (hours > 0) return `${hours}h${String(m).padStart(2, '0')}m`
-  if (m > 0) return `${m}m${String(s).padStart(2, '0')}s`
-  return `${s}s`
-}
-
-const ZH = {
-  context: '上下文',
-  five_hour: '5小时额度',
-  seven_day: '本周额度',
-  spend_limit: '消费额度',
-  modelWeekly: (model: string) => `${model}本周`,
-  short: { five_hour: '5小时', seven_day: '本周', spend_limit: '消费' },
-  resetsIn: (t: string) => `${t}后重置`,
-  runsOut: (t: string) => `约${t}后用完`,
-  restored: (name: string) => `${name}已重置，可以继续用了`,
-  compactions: (n: number) => `已压缩${n}次`,
-  session: '会话',
-  turns: (n: number) => `${n}轮对话`,
-  agents: (n: number) => `${n}个后台任务运行中`,
-  cacheHit: (p: number) => `缓存命中 ${p}%`,
-  cacheCold: '缓存已过期',
-  cacheLeft: (t: string) => `（剩 ${t}）`,
-  lastTurn: '上一轮',
-  turnCost: '花费: ',
-  average: '平均 ',
-  copy: '⧉',
-  copied: '已复制这一轮的回答',
-  copiedMark: '✓ 已复制',
-  copyFailed: (why: string) => `没能复制（${why}）`,
-  ctxUsed: (u: string, w: string) => `已用 ${u} / ${w}`,
-  ctxCompact: (t: string) => `距自动压缩 ${t}`,
-  ctxGrew: (t: string) => `上一轮 ${t}`,
-  limitWarn: (name: string, pct: number, reset: string) => `Claude ${name}已用 ${pct}%${reset ? `，${reset}后重置` : ''}`,
-  ctxWarn: (pct: number) => `上下文已用 ${pct}%，可以考虑 /compact`,
-  cacheExpiring: (s: number) => `提示缓存 ${s} 秒后过期，发条消息可以保持缓存`,
-  views: { full: '完整显示', limits: '只显示额度', off: '已隐藏（输入 /gauge-view 恢复）' },
-  viewSet: (what: string) => `用量显示：${what}。`,
-  viewUnknown: (arg: string) => `没有「${arg}」这个视图，可用 full、limits、off。`,
-  langSet: (isAuto: boolean) => `用量显示语言：中文${isAuto ? '（自动）' : ''}。`,
-  langUnknown: (arg: string) => `没有「${arg}」这个语言，可用 zh、en、auto。`,
-}
-
-const EN: typeof ZH = {
+const EN = {
+  /** What `/gauge-lang` and Claude Code's `language` setting may call it, lower case. */
+  names: ['en', 'english', '英文'],
+  /** A span to come: days and hours, hours and minutes, or one unit. */
+  span: ({ d, h, m, s }: Parts): string =>
+    d > 0 ? `${d}d${h > 0 ? `${h}h` : ''}` : h > 0 ? `${h}h${m > 0 ? `${pad(m)}m` : ''}` : m > 0 ? `${m}m` : `${s}s`,
+  /** A time already spent, to the second under an hour. */
+  spent: ({ h, m, s }: Omit<Parts, 'd'>): string => (h > 0 ? `${h}h${pad(m)}m` : m > 0 ? `${m}m${pad(s)}s` : `${s}s`),
   context: 'Context',
   five_hour: '5-hour',
   seven_day: 'Weekly',
@@ -132,7 +51,166 @@ const EN: typeof ZH = {
   viewSet: (what: string) => `Usage gauge: ${what}.`,
   viewUnknown: (arg: string) => `Unknown view "${arg}". Use full, limits or off.`,
   langSet: (isAuto: boolean) => `Usage gauge language: English${isAuto ? ' (auto)' : ''}.`,
-  langUnknown: (arg: string) => `Unknown language "${arg}". Use zh, en or auto.`,
+  langUnknown: (arg: string, known: readonly string[]) => `Unknown language "${arg}". Use ${known.join(', ')} or auto.`,
+  /** The /gauge report. */
+  details: {
+    colon: ': ',
+    comma: ', ',
+    days: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+    title: '**Claude usage**',
+    model: 'Model',
+    context: 'Context',
+    tokensOf: (u: string, w: string) => `${u} / ${w} tokens used`,
+    noReading: (w: string) => `no reading yet (window ${w} tokens)`,
+    compaction: 'Auto-compaction',
+    compactAt: (at: string, left: string | undefined) => `at ${at} tokens${left ? ` (${left} to go)` : ' (due now)'}`,
+    noLimits: 'none reported (not on a subscription, or no response yet)',
+    used: (p: number) => `${p}% used`,
+    resets: (when: string, left: string | undefined) => `, resets ${when}${left ? ` (in ${left})` : ''}`,
+    cache: 'Prompt cache',
+    warm: (left: string) => `warm, expires in ${left}`,
+    cold: 'cold',
+    miss: (c: string) => `; last miss: ${c}`,
+    hit: 'Cache hit rate',
+    hitLine: (p: number, r: string, w: string, f: string) => `${p}% this session (read ${r}, written ${w}, uncached ${f})`,
+    session: 'Session',
+    sessionLine: (turns: number, tools: number, agents: number) =>
+      `${turns} turns, ${tools} tool calls${agents > 0 ? `, ${agents} background tasks running` : ''}`,
+    last: 'Last turn',
+    lastLine: (time: string, tools: number, ctx: string, tok: string) => `${time}, ${tools} tool calls${ctx}${tok}`,
+    lastCtx: (d: string) => `, context ${d}`,
+    lastTok: (i: string, c: string, o: string) => `, ${i} in (${c} cached), ${o} out`,
+    cost: 'Cost',
+    costSub: ' (estimate; usage inside a subscription is not billed)',
+    costApi: ' (estimate, not your bill)',
+  },
 }
 
-export const STRINGS: Record<Lang, typeof ZH> = { zh: ZH, en: EN }
+export type Strings = typeof EN
+
+const ZH: Strings = {
+  names: ['zh', 'cn', 'chinese', '中文', '简体中文', '繁體中文'],
+  span: ({ d, h, m, s }) =>
+    d > 0 ? `${d}天${h > 0 ? `${h}小时` : ''}` : h > 0 ? `${h}小时${m > 0 ? `${m}分` : ''}` : m > 0 ? `${m}分钟` : `${s}秒`,
+  spent: ({ h, m, s }) => (h > 0 ? `${h}小时${m}分` : m > 0 ? `${m}分${s}秒` : `${s}秒`),
+  context: '上下文',
+  five_hour: '5小时额度',
+  seven_day: '本周额度',
+  spend_limit: '消费额度',
+  modelWeekly: (model: string) => `${model}本周`,
+  short: { five_hour: '5小时', seven_day: '本周', spend_limit: '消费' },
+  resetsIn: (t: string) => `${t}后重置`,
+  runsOut: (t: string) => `约${t}后用完`,
+  restored: (name: string) => `${name}已重置，可以继续用了`,
+  compactions: (n: number) => `已压缩${n}次`,
+  session: '会话',
+  turns: (n: number) => `${n}轮对话`,
+  agents: (n: number) => `${n}个后台任务运行中`,
+  cacheHit: (p: number) => `缓存命中 ${p}%`,
+  cacheCold: '缓存已过期',
+  cacheLeft: (t: string) => `（剩 ${t}）`,
+  lastTurn: '上一轮',
+  turnCost: '花费: ',
+  average: '平均 ',
+  copy: '⧉',
+  copied: '已复制这一轮的回答',
+  copiedMark: '✓ 已复制',
+  copyFailed: (why: string) => `没能复制（${why}）`,
+  ctxUsed: (u: string, w: string) => `已用 ${u} / ${w}`,
+  ctxCompact: (t: string) => `距自动压缩 ${t}`,
+  ctxGrew: (t: string) => `上一轮 ${t}`,
+  limitWarn: (name: string, pct: number, reset: string) => `Claude ${name}已用 ${pct}%${reset ? `，${reset}后重置` : ''}`,
+  ctxWarn: (pct: number) => `上下文已用 ${pct}%，可以考虑 /compact`,
+  cacheExpiring: (s: number) => `提示缓存 ${s} 秒后过期，发条消息可以保持缓存`,
+  views: { full: '完整显示', limits: '只显示额度', off: '已隐藏（输入 /gauge-view 恢复）' },
+  viewSet: (what: string) => `用量显示：${what}。`,
+  viewUnknown: (arg: string) => `没有「${arg}」这个视图，可用 full、limits、off。`,
+  langSet: (isAuto: boolean) => `用量显示语言：中文${isAuto ? '（自动）' : ''}。`,
+  langUnknown: (arg: string, known: readonly string[]) => `没有「${arg}」这个语言，可用 ${known.join('、')}、auto。`,
+  details: {
+    colon: '：',
+    comma: '，',
+    days: ['周日', '周一', '周二', '周三', '周四', '周五', '周六'],
+    title: '**Claude 用量**',
+    model: '模型',
+    context: '上下文',
+    tokensOf: (u: string, w: string) => `已用 ${u} / ${w} tokens`,
+    noReading: (w: string) => `还没有读数（窗口 ${w} tokens）`,
+    compaction: '自动压缩',
+    compactAt: (at: string, left: string | undefined) => `到 ${at} tokens 时压缩${left ? `（还差 ${left}）` : '（即将压缩）'}`,
+    noLimits: '没有额度数据（不是订阅账号，或还没有收到回复）',
+    used: (p: number) => `已用 ${p}%`,
+    resets: (when: string, left: string | undefined) => `，${when} 重置${left ? `（${left}后）` : ''}`,
+    cache: '提示缓存',
+    warm: (left: string) => `有效，${left}后过期`,
+    cold: '已过期',
+    miss: (c: string) => `；上次未命中原因：${c}`,
+    hit: '缓存命中率',
+    hitLine: (p: number, r: string, w: string, f: string) => `本会话 ${p}%（读取 ${r}，写入 ${w}，未走缓存 ${f}）`,
+    session: '会话',
+    sessionLine: (turns: number, tools: number, agents: number) =>
+      `${turns} 轮对话，${tools} 次工具调用${agents > 0 ? `，${agents} 个后台任务运行中` : ''}`,
+    last: '上一轮',
+    lastLine: (time: string, tools: number, ctx: string, tok: string) => `${time}，${tools} 次工具调用${ctx}${tok}`,
+    lastCtx: (d: string) => `，上下文 ${d}`,
+    lastTok: (i: string, c: string, o: string) => `，输入 ${i}（其中缓存 ${c}），输出 ${o}`,
+    cost: '花费',
+    costSub: '（估算；订阅额度内的用量不单独计费）',
+    costApi: '（估算，不是账单）',
+  },
+}
+
+export const STRINGS = { en: EN, zh: ZH }
+export type Lang = keyof typeof STRINGS
+export const LANGS = Object.keys(STRINGS) as Lang[]
+
+export const isLang = (v: unknown): v is Lang => typeof v === 'string' && Object.hasOwn(STRINGS, v)
+
+/** The language called `name`: one of its names, or a locale of it ("zh_CN.UTF-8", "en-GB"). */
+function langCalled(name: string): Lang | undefined {
+  const s = name.trim().toLowerCase()
+  const code = s.split(/[-_.@]/)[0] ?? ''
+  return LANGS.find(l => STRINGS[l].names.includes(s)) ?? (isLang(code) ? code : undefined)
+}
+
+/**
+ * The language `/gauge-lang` asks for: one by name, `auto` (follow the settings
+ * again), or, with no argument, the next one.
+ */
+export function nextLang(current: Lang, arg: string): Lang | 'auto' | undefined {
+  const a = arg.trim().toLowerCase()
+  if (a === '') return LANGS[(LANGS.indexOf(current) + 1) % LANGS.length]
+  if (a === 'auto' || a === '自动') return 'auto'
+  return langCalled(a)
+}
+
+/**
+ * The language to start in: the one chosen, else Claude Code's `language` setting,
+ * else the locale's. English when there is none for it here.
+ */
+export function pickLang(option: unknown, setting: unknown, locale: string | undefined): Lang {
+  if (isLang(option)) return option
+  if (typeof setting === 'string' && setting.trim()) {
+    return langCalled(setting) ?? LANGS.find(l => STRINGS[l].names.some(n => n.length > 2 && setting.toLowerCase().includes(n))) ?? 'en'
+  }
+  return (locale && langCalled(locale)) || 'en'
+}
+
+function parts(ms: number): Parts {
+  const sec = Math.max(0, Math.round(ms / 1000))
+  return { d: Math.floor(sec / 86400), h: Math.floor((sec % 86400) / 3600), m: Math.floor((sec % 3600) / 60), s: sec % 60 }
+}
+
+/** A span to a reset or an expiry, coarse: "1d4h", "3h30m", "12m" / "1天4小时", "3小时30分", "12分钟". */
+export function span(ms: number, lang: Lang): string {
+  // Round up to the minute, so a reset is never shown sooner than it is.
+  const p = parts(ms >= 60_000 ? Math.ceil(ms / 60_000) * 60_000 : ms)
+  // From three hours on, minutes only clutter: round up to the hour.
+  return STRINGS[lang].span(p.d === 0 && p.h >= 3 ? { ...p, h: p.h + (p.m > 0 ? 1 : 0), m: 0 } : p)
+}
+
+/** A length of time already spent, precise: "2m24s", "45s", "1h03m" / "2分24秒", "45秒", "1小时3分". */
+export function spent(ms: number, lang: Lang): string {
+  const { d, h, m, s } = parts(ms)
+  return STRINGS[lang].spent({ h: d * 24 + h, m, s })
+}

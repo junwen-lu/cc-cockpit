@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { bar, cacheText, modelSegs, speedColor, crossings, DEFAULTS, details, duration, gauges, hitRate, layout, layoutText, nextView, readConfig, snapshot, tokens, type Config, type Usage } from './format'
+import { bar, cacheText, modelName, modelSegs, speedColor, usdColor, crossings, DEFAULTS, details, duration, gauges, hitRate, layout, layoutText, nextView, readConfig, snapshot, tokens, type Config, type Usage } from './format'
 
 const NOW = Date.parse('2026-12-30T10:00:00Z')
 
@@ -104,11 +104,17 @@ test('layout: context, limits and the rest, a line each, in Chinese and English'
   expect(modelSegs('Opus 5.5', 'high')).toEqual([{ text: 'Opus 5.5', color: 'claude' }, { text: ' (High)', dim: true }])
   expect(modelSegs('Fable 5.2', 'xhigh')).toEqual([{ text: 'Fable 5.2', color: 'merged' }, { text: ' (XHigh)', color: 'warning' }])
   expect(modelSegs('Opus 5.5', 'xhigh', true)).toEqual([{ text: 'Opus 5.5', color: 'claude' }, { text: ' (UltraCode)', color: 'warning' }])
-  expect([98, 50, 49, 20, 19].map(speedColor)).toEqual(['success', 'success', 'warning', 'warning', 'error'])
+  expect([98, 50, 49, 20, 19].map(n => speedColor(n, DEFAULTS))).toEqual(['success', 'success', 'warning', 'warning', 'error'])
   // An id without a label reads, and is coloured, like the others.
   expect(modelSegs('claude-opus-5-6', 'medium')).toEqual([{ text: 'Opus 5.6', color: 'claude' }, { text: ' (Medium)', dim: true }])
   expect(modelSegs('claude-sonnet-5[1m]', undefined)).toEqual([{ text: 'Sonnet 5', color: 'suggestion' }])
   expect(modelSegs('claude-haiku-4-5-20251001', undefined)).toEqual([{ text: 'Haiku 4.5', color: 'ide' }])
+  // Bedrock's and Vertex's names, and a family not known here.
+  expect(modelName('us.anthropic.claude-opus-5-6-v1:0')).toBe('Opus 5.6')
+  expect(modelName('anthropic.claude-sonnet-4-5-20250929-v1:0')).toBe('Sonnet 4.5')
+  expect(modelName('claude-opus-4-1@20250805')).toBe('Opus 4.1')
+  expect(modelSegs('claude-newfamily-6', undefined)).toEqual([{ text: 'Newfamily 6', dim: true }])
+  expect(modelName('my-gateway/some-model')).toBe('my-gateway/some-model')
   expect(modelSegs('claude-custom', undefined)).toEqual([{ text: 'claude-custom', dim: true }])
   expect(tokens(1_250_000)).toBe('1.3M')
 })
@@ -226,7 +232,14 @@ test('/gauge-lang switches the language, keeps it, and auto goes back to the set
   expect(await run('zh')).toMatchObject({ text: '用量显示语言：中文。' })
   expect(stored.get('lang')).toBe('zh')
   expect(await run('')).toMatchObject({ text: 'Usage gauge language: English.' })
-  expect(await run('klingon')).toMatchObject({ text: 'Unknown language "klingon". Use zh, en or auto.' })
+  expect(await run('klingon')).toMatchObject({ text: 'Unknown language "klingon". Use en, zh or auto.' })
   expect(await run('auto')).toMatchObject({ text: 'Usage gauge language: English (auto).' })
   expect(stored.has('lang')).toBe(false)
+})
+
+test('colour thresholds follow the settings', async () => {
+  const c = readConfig({ speedWarn: 30, speedCritical: 10, costWarn: 5, costCritical: 20 })
+  expect([40, 30, 29, 9].map(n => speedColor(n, c))).toEqual(['success', 'success', 'warning', 'error'])
+  expect([1, 5, 20].map(n => usdColor(n, c))).toEqual(['success', 'warning', 'error'])
+  expect([0.49, 0.5, 2].map(n => usdColor(n, DEFAULTS))).toEqual(['success', 'warning', 'error'])
 })

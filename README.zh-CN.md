@@ -2,12 +2,14 @@
 
 [English](README.md) | 简体中文
 
+[![test](https://github.com/junwen-lu/usage-gauge/actions/workflows/test.yml/badge.svg)](https://github.com/junwen-lu/usage-gauge/actions/workflows/test.yml)
+
 一个 Claude Code mod：在输入框下方的提示行下面，用三行显示 Claude 的用量：上下文、额度，以及其他会话信息。
 
 ![usage-gauge 显示在 Claude Code 输入框下方](docs/screenshot.png)
 
 ```
-上下文 ▰▰▰▰▱ 72% · 已用 286k / 400k · 距自动压缩 81k · 已压缩1次 · Opus 5.5
+上下文 ▰▰▰▰▱ 72% · 已用 286k / 400k · 距自动压缩 81k · 已压缩1次 · Opus 5.6 (High)
 5小时额度 ▱▱▱▱▱ 5%   本周额度 ▰▰▰▰▱ 72%   Fable本周 ▰▰▰▰▱ 89.5% 约17小时后用完 · 1天后重置
 会话 33分钟 · 2轮对话 · 缓存命中 99% · 上一轮 2分24秒
 ```
@@ -20,7 +22,7 @@
   - 距离自动压缩还差多少。
   - 上一轮对话增加了多少。
   - 本会话已压缩几次。达到 3 次会变黄，提醒你早期内容可能已丢失。
-  - 当前模型（按系列上色）和 effort，例如 `Opus 5.5 (High)`，XHigh 和 Max 为黄色。用 `/model`、`/effort` 切换后立刻更新；只用于本会话的 effort，或没保存过 effort 的模型，要等下一次请求才显示。用 `--settings` 打开 `ultracode` 时显示 `(UltraCode)`；在 `/effort` 选择器里打开的，插件读不到。
+  - 当前模型（按系列上色）和 effort，例如 `Opus 5.6 (High)`，XHigh 和 Max 为黄色。用 `/model`、`/effort` 切换后立刻更新；只用于本会话的 effort，或没保存过 effort 的模型，要等下一次请求才显示。用 `--settings` 打开 `ultracode` 时显示 `(UltraCode)`；在 `/effort` 选择器里打开的，插件读不到。
 - **额度行**：
   - 订阅的 5 小时额度和本周额度。
   - 按模型计的每周额度，例如 **Fable**（订阅里有才显示）。
@@ -57,11 +59,11 @@
 
 - **复制**：全屏模式的终端里，点 **⧉** 把这一轮的回答复制到剪贴板，复制成功后图标变成 `✓ 已复制`。普通模式下鼠标点击传不到这里，这一行会显示 `⧉ /copy`，用 Claude Code 自带的 `/copy` 复制最新的回答。
 - **花费**：按这一轮里会话费用的增长计算；订阅用户看到的是估算值。`showCost` 设为 `never` 时不显示。
-- **输出速度**：这一轮的输出 token ÷ 请求耗时，包含等待首个 token 的时间，不含工具执行和子 agent。一轮有多次请求时标明"平均"，只调用工具、没有文字的请求也算在内。50 及以上为绿色，20 到 50 为黄色，低于 20 为红色；这一轮不足 100 token 时用灰色，因为时间几乎都花在等待上，数字参考意义不大。
+- **输出速度**：这一轮的输出 token ÷ 请求耗时，包含等待首个 token 的时间，不含工具执行和子 agent。一轮有多次请求时标明"平均"，只调用工具、没有文字的请求也算在内。50 及以上为绿色，20 到 50 为黄色，低于 20 为红色（可用 `speedWarn`、`speedCritical` 按你的模型和服务商调整）；这一轮不足 100 token 时用灰色，因为时间几乎都花在等待上，数字参考意义不大。
 - **token 用量**：↑ 是新输入（缓存里没有的部分），↓ 是输出，包含子 agent。从缓存读取的输入不算在内：它很便宜，而且每次请求都会把整个对话重新计一遍。问题很小而 ↑ 很大，通常说明缓存过期了。
 - **每段回复的速度**：一轮里的每段文字下面都有一行速度，是写出这段文字的那次请求的速度。只调用工具、没有文字的请求不显示；一轮只有一段回复时，只在结束行显示。不想要可以把 `replySpeed` 设为 `false`。
-- **金额颜色**：小于 $0.50 绿色，$0.50–$2 黄色，超过 $2 红色。
-- 只有 mod 加载之后结束的轮次才有这一行。不想要可以把 `turnFooter` 设为 `false`。
+- **金额颜色**：小于 $0.50 绿色，$0.50 起黄色，$2 起红色（可用 `costWarn`、`costCritical` 调整）。
+- 只有 mod 加载之后结束的轮次才有这一行，保留最近 200 轮。不想要可以把 `turnFooter` 设为 `false`。
 
 ## 提醒
 
@@ -77,8 +79,8 @@
   - 不带参数时依次切换：**完整显示** → **只显示额度**（只有额度那一行）→ **关闭**。
   - 也可以直接指定，例如 `/gauge-view limits`。
   - 选择会跨会话保留；Claude 正在回答时也能切换。
-- **`/gauge-lang`**：切换中英文。
-  - 不带参数时在中文和英文之间切换。
+- **`/gauge-lang`**：切换显示语言。
+  - 不带参数时切换到下一种语言。
   - 也可以直接指定：`/gauge-lang zh`、`/gauge-lang en`；`/gauge-lang auto` 恢复跟随 Claude Code 的语言。
   - 选择会跨会话保留，优先于 `language` 设置项。
 - **`/gauge`**：查看详情，包括：
@@ -95,9 +97,17 @@ Fable 这类按模型计的每周额度，Claude Code 不提供给 mod。所以�
 
 - **读取登录令牌**：从你本机读取 Claude Code 的登录令牌，位置是 macOS 钥匙串里的 `Claude Code-credentials`，或 `~/.claude/.credentials.json`。
 - **只发给官方接口**：令牌只发送到 `api.anthropic.com`。
-- **请求频率**：每轮对话结束后最多每分钟一次，其余时间每 5 分钟一次。
+- **请求频率**：每轮结束时请求一次（间隔至少 20 秒），回答过程中最多每分钟一次，其余时间每 5 分钟一次。
 - **接口失效时**：这个接口没有公开文档，可能会变。请求失败时，按模型计的额度直接不显示，不影响其他功能。
 - **关闭**：把 `modelLimits` 设置为 `false`。
+- **不走订阅计费时不请求**：使用 Bedrock、Vertex、Foundry、API key、key helper 或网关时，只显示 Claude Code 自己提供的数据：上下文、缓存、费用、速度和 token。
+- **自定义配置目录**：设置了 `CLAUDE_CONFIG_DIR` 时，只读取该目录下的 `.credentials.json`，因为默认的钥匙串条目可能属于另一个账号；没有这个文件就不显示按模型计的额度。
+
+除此之外没有任何数据离开你的电脑：没有统计，也不访问其他地址。
+
+## 兼容性
+
+基于 Claude Code 的 mod 机制，在 2.1.346 上测试过。用量行在终端和桌面版都显示，每轮结束行只在终端显示。测试在 Linux、macOS 和 Windows 上运行。
 
 ## 设置
 
@@ -117,6 +127,10 @@ Fable 这类按模型计的每周额度，Claude Code 不提供给 mod。所以�
 | `barStyle` | shade | `shade` ▰▱、`block` █、`line` ━、`dots` ●○ |
 | `language` | auto | `auto`（跟随 Claude Code 语言，其次是系统区域设置）、`zh`、`en` |
 | `refreshSeconds` | 30 | 两轮对话之间倒计时的刷新间隔（秒） |
+| `speedWarn` | 50 | 输出速度低于它显示黄色，tok/s |
+| `speedCritical` | 20 | 输出速度低于它显示红色，tok/s |
+| `costWarn` | 0.5 | 一轮花费达到它显示黄色，美元 |
+| `costCritical` | 2 | 一轮花费达到它显示红色，美元 |
 | `showSession` | true | 在最后一行显示会话信息 |
 | `showLastTurn` | true | 显示上一轮的增量和耗时 |
 | `turnFooter` | true | 在每轮结束行显示花费、输出速度、token 用量和 ⧉ 复制按钮 |
@@ -147,6 +161,8 @@ claude --plugin-dir ./
 claude plugin validate .
 claude plugin test .
 ```
+
+代码结构和添加语言的方法见 [CONTRIBUTING.md](CONTRIBUTING.md)（英文）。
 
 ## 更新记录
 
