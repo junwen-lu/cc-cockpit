@@ -59,6 +59,9 @@ export type Turn = {
   tokens?: { input: number; output: number; cacheRead: number; cacheWrite: number }
 }
 
+/** A main-loop turn that ended, for its end line: what it cost and its answer. */
+export type Ended = { durationMs: number; usd?: number; answer: string }
+
 declare module 'claude-code' {
   interface PluginState {
     'usage-gauge': {
@@ -68,6 +71,8 @@ declare module 'claude-code' {
       turn: Shaped<Turn | null>
       view: View
       pace: Shaped<Pace>
+      ended: Shaped<Ended[]>
+      lang: 'zh' | 'en'
     }
   }
 }

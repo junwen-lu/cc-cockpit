@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { cells, DEFAULTS, layout, layoutText, record, runsOutIn, snapshot, type Config } from './format'
-import { span } from './i18n'
+import { nextLang, span } from './i18n'
 
 const NOW = Date.parse('2026-12-30T10:00:00Z')
 const H = 3_600_000
@@ -134,4 +134,13 @@ test('the lines fit narrow windows (67 and 54 columns), footer indent included',
     '5小时 6%   本周 72%   Fable 89.5% 约17小时后用完',
     '会话 56分钟 · 10轮对话 · 缓存命中 99% · 上一轮 8秒',
   ])
+})
+
+test('language arguments', async () => {
+  expect(nextLang('zh', '')).toBe('en')
+  expect(nextLang('en', '')).toBe('zh')
+  expect(nextLang('en', '中文')).toBe('zh')
+  expect(nextLang('zh', 'English')).toBe('en')
+  expect(nextLang('zh', 'auto')).toBe('auto')
+  expect(nextLang('zh', 'fr')).toBeUndefined()
 })

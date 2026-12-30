@@ -189,3 +189,29 @@ test('measure toasts a crossing once', async ($, on) => {
   await $.session.measure({ ...sub, changed: ['rateLimits'] })
   expect(toasts).toEqual(['Claude 5-hour limit at 83%, resets in 2h05m'])
 })
+
+test('/gauge-lang switches the language, keeps it, and auto goes back to the settings', async ($, on) => {
+  const stored = new Map<string, unknown>()
+  on('store.get', (_, e) => ({ value: stored.get(e.key) }))
+  on('store.set', (_, e) => {
+    stored.set(e.key, e.value)
+    return { value: { isSet: true, version: 1 } }
+  })
+  on('store.delete', (_, e) => {
+    stored.delete(e.key)
+    return { value: undefined }
+  })
+  const run = (args: string) =>
+    $.command.run({
+      command: 'gauge-lang',
+      args,
+      origin: { kind: 'composer' },
+      presentation: { isFullscreen: false, columns: 120 },
+    })
+  expect(await run('zh')).toMatchObject({ text: '用量显示语言：中文。' })
+  expect(stored.get('lang')).toBe('zh')
+  expect(await run('')).toMatchObject({ text: 'Usage gauge language: English.' })
+  expect(await run('klingon')).toMatchObject({ text: 'Unknown language "klingon". Use zh, en or auto.' })
+  expect(await run('auto')).toMatchObject({ text: 'Usage gauge language: English (auto).' })
+  expect(stored.has('lang')).toBe(false)
+})

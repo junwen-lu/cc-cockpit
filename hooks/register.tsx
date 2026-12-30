@@ -1,9 +1,9 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionUsage, Timer } from 'claude-code'
 
-import type { Snapshot, Turn, View } from '../types'
+import type { Ended, Snapshot, Turn, View } from '../types'
 import { parseAccount, tokenFrom, USAGE_URL } from './account'
-import { pickLang, STRINGS } from './i18n'
+import { nextLang, pickLang, STRINGS, type Lang } from './i18n'
 import {
   allLimits,
   bar,
@@ -11,6 +11,7 @@ import {
   crossings,
   DEFAULTS,
   details,
+  endedNear,
   GAP,
   label,
   layout,
@@ -21,6 +22,7 @@ import {
   record,
   SEP,
   snapshot,
+  usdText,
   shownName,
   shownNotes,
   type Fit,
@@ -41,8 +43,16 @@ const activity = atom(
 )
 const view = atom({ plugin: 'usage-gauge', key: 'view' } as const, 'full' as View)
 const VIEW_KEY = 'view'
+/** The language drawn now; a drawing reads it, so a switch redraws. */
+const langNow = atom({ plugin: 'usage-gauge', key: 'lang' } as const, 'en' as Lang)
+const LANG_KEY = 'lang'
+/** The language the settings ask for, when no /gauge-lang choice overrides them. */
+let autoLang: Lang = 'en'
 const pace = atom({ plugin: 'usage-gauge', key: 'pace' } as const, {}, { shape: 'pace-1' })
 const lastTurn = atom({ plugin: 'usage-gauge', key: 'turn' } as const, null, { shape: 'turn-1' })
+/** The latest main-loop turns, newest last, for their end lines. */
+const ended = atom({ plugin: 'usage-gauge', key: 'ended' } as const, [] as Ended[], { shape: 'ended-1' })
+const ENDED_KEEP = 30
 
 // The usage endpoint is polled at most this often after a turn, and between turns this often.
 const ACCOUNT_MIN_MS = 20_000
@@ -202,7 +212,11 @@ export const register: Register = (on, options) => {
     const result = await next(e)
     // Follow Claude Code's own language unless the person chose one.
     const setting = await $.settings.read({ key: 'language' }).catch(() => undefined)
-    cfg = { ...cfg, lang: pickLang(cfg.language, setting, await $.env.get('LANG')) }
+    autoLang = pickLang(cfg.language, setting, await $.env.get('LANG'))
+    // A language chosen with /gauge-lang, in this session or an earlier one.
+    const chosen = await $.store.get(LANG_KEY)
+    cfg = { ...cfg, lang: chosen === 'zh' || chosen === 'en' ? chosen : autoLang }
+    await update($, langNow, () => cfg.lang)
     // The gauges draw under the prompt; clear any status line an older
     // version of this mod left behind.
     $.ui.status(undefined)
@@ -214,6 +228,12 @@ export const register: Register = (on, options) => {
       name: 'gauge-view',
       description: 'Switch the usage gauges: full, limits only, or off (no argument cycles)',
       argumentHint: '[full|limits|off]',
+      immediate: true,
+    })
+    await $.command.register({
+      name: 'gauge-lang',
+      description: 'Switch the usage gauges between Chinese and English (no argument toggles; auto follows settings)',
+      argumentHint: '[zh|en|auto]',
       immediate: true,
     })
     // The view chosen in an earlier session.
@@ -307,6 +327,7 @@ export const register: Register = (on, options) => {
       },
     }
     await update($, lastTurn, () => turn)
+    await update($, ended, list => [...list, { durationMs: e.durationMs, usd: turn.usdDelta, answer: e.answer }].slice(-ENDED_KEEP))
     base = undefined
     return result
   })
@@ -346,6 +367,17 @@ export const register: Register = (on, options) => {
     }
   })
 
+  on('command.run', { command: 'gauge-lang' }, async ($, e) => {
+    const want = nextLang(cfg.lang, e.args)
+    if (!want) return { text: STRINGS[cfg.lang].langUnknown(e.args.trim()), isTextDisplayOnly: true }
+    const lang = want === 'auto' ? autoLang : want
+    cfg = { ...cfg, lang }
+    if (want === 'auto') await $.store.delete(LANG_KEY)
+    else await $.store.set(LANG_KEY, want)
+    await update($, langNow, () => lang)
+    return { text: STRINGS[lang].langSet(want === 'auto'), isTextDisplayOnly: true }
+  })
+
   on('command.run', { command: 'gauge-view' }, async ($, e) => {
     const t = STRINGS[cfg.lang]
     const want = nextView(await read($, view), e.args)
@@ -356,6 +388,38 @@ export const register: Register = (on, options) => {
   })
 
   // Draw three lines under the prompt's hint line: context, limits, the rest.
+  // Each turn's end line ("Baked for 3s"): what the turn cost and a button that
+  // copies its answer. The line names no turn, so its duration finds it.
+  on('ui.render', { component: 'TurnDuration' }, async ($, e, next) => {
+    const line = await next(e)
+    if (!cfg.turnFooter || e.surface !== 'terminal' || e.props.waitingFor) return line
+    const turn = endedNear(await read($, ended), e.props.durationMs)
+    if (!turn) return line
+    const t = STRINGS[await read($, langNow)]
+    const cost = turn.usd !== undefined && turn.usd > 0 && cfg.showCost !== 'never' ? t.turnCost(usdText(turn.usd)) : undefined
+    const answer = turn.answer
+    const { Box, Button, Text } = $.ui.resolve(e)
+    return (
+      <Box flexDirection="row">
+        {line}
+        {cost && <Text dimColor>{SEP}{cost}</Text>}
+        {answer && <Text> </Text>}
+        {answer && (
+          <Button
+            key={`copy:${turn.durationMs}`}
+            plain
+            dimColor
+            label={t.copy}
+            onPress={async press => {
+              const done = await $.ui.copy({ text: answer, surface: press.surface })
+              await $.ui.toast(done.isCopied ? t.copied : t.copyFailed(done.reason))
+            }}
+          />
+        )}
+      </Box>
+    )
+  }).catch(($, e, next) => next(e))
+
   on('ui.render', { component: 'PromptHint' }, async ($, e, next) => {
     const hint = await next(e)
     const s = await read($, snap)
@@ -363,7 +427,7 @@ export const register: Register = (on, options) => {
     const { Box, Text } = $.ui.resolve(e)
     const l = layout(
       s,
-      cfg,
+      { ...cfg, lang: await read($, langNow) },
       await read($, account),
       await read($, activity),
       await read($, lastTurn),

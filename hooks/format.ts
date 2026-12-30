@@ -18,6 +18,7 @@ export type Config = {
   refreshSeconds: number
   showSession: boolean
   showLastTurn: boolean
+  turnFooter: boolean
   resetNotify: boolean
   language: 'auto' | Lang
   lang: Lang
@@ -36,6 +37,7 @@ export const DEFAULTS: Config = {
   refreshSeconds: 30,
   showSession: true,
   showLastTurn: true,
+  turnFooter: true,
   resetNotify: true,
   language: 'auto',
   lang: 'en',
@@ -60,6 +62,7 @@ export function readConfig(o: PluginOptions): Config {
     refreshSeconds: num(o.refreshSeconds, DEFAULTS.refreshSeconds, 5, 600),
     showSession: typeof o.showSession === 'boolean' ? o.showSession : DEFAULTS.showSession,
     showLastTurn: typeof o.showLastTurn === 'boolean' ? o.showLastTurn : DEFAULTS.showLastTurn,
+    turnFooter: typeof o.turnFooter === 'boolean' ? o.turnFooter : DEFAULTS.turnFooter,
     resetNotify: typeof o.resetNotify === 'boolean' ? o.resetNotify : DEFAULTS.resetNotify,
     language: o.language === 'zh' || o.language === 'en' ? o.language : 'auto',
     lang: o.language === 'zh' ? 'zh' : 'en',
@@ -171,6 +174,21 @@ export function cacheText(s: Snapshot): string | undefined {
   if (!s.cache) return undefined
   const left = s.cache.isWarm ? duration((s.cache.expiresAt ?? 0) - s.at) : undefined
   return left ? `● ${left}` : '○ cold'
+}
+
+/** A turn's cost: cents, or under a cent. */
+export function usdText(usd: number): string {
+  return usd < 0.005 ? '<$0.01' : `~$${usd.toFixed(2)}`
+}
+
+/** The ended turn whose duration is nearest `ms`, within a second and a half. */
+export function endedNear<T extends { durationMs: number }>(list: readonly T[], ms: number): T | undefined {
+  let best: T | undefined
+  for (const x of list) {
+    const gap = Math.abs(x.durationMs - ms)
+    if (gap <= 1500 && (best === undefined || gap < Math.abs(best.durationMs - ms))) best = x
+  }
+  return best
 }
 
 export function costText(s: Snapshot): string {

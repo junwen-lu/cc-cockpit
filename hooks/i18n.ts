@@ -1,6 +1,19 @@
 export type Lang = 'zh' | 'en'
 
 /** Picks the language: an explicit one, else Claude Code's `language` setting, else the locale. */
+/**
+ * The language `/gauge-lang` asks for: `zh`, `en`, `auto` (follow the
+ * settings again), or, with no argument, the other one of the two.
+ */
+export function nextLang(current: Lang, arg: string): Lang | 'auto' | undefined {
+  const a = arg.trim().toLowerCase()
+  if (a === '') return current === 'zh' ? 'en' : 'zh'
+  if (['zh', 'cn', 'chinese', '中文', '简体中文'].includes(a)) return 'zh'
+  if (['en', 'english', '英文'].includes(a)) return 'en'
+  if (a === 'auto' || a === '自动') return 'auto'
+  return undefined
+}
+
 export function pickLang(option: unknown, setting: unknown, locale: string | undefined): Lang {
   if (option === 'zh' || option === 'en') return option
   const s = typeof setting === 'string' ? setting.toLowerCase() : ''
@@ -64,6 +77,10 @@ const ZH = {
   cacheHit: (p: number) => `缓存命中 ${p}%`,
   cacheCold: '缓存已过期',
   lastTurn: '上一轮',
+  turnCost: (usd: string) => `花费 ${usd}`,
+  copy: '⧉ 复制',
+  copied: '已复制这一轮的回答',
+  copyFailed: (why: string) => `没能复制（${why}）`,
   ctxUsed: (u: string, w: string) => `已用 ${u} / ${w}`,
   ctxCompact: (t: string) => `距自动压缩 ${t}`,
   ctxGrew: (t: string) => `上一轮 ${t}`,
@@ -73,6 +90,8 @@ const ZH = {
   views: { full: '完整显示', limits: '只显示额度', off: '已隐藏（输入 /gauge-view 恢复）' },
   viewSet: (what: string) => `用量显示：${what}。`,
   viewUnknown: (arg: string) => `没有「${arg}」这个视图，可用 full、limits、off。`,
+  langSet: (isAuto: boolean) => `用量显示语言：中文${isAuto ? '（自动）' : ''}。`,
+  langUnknown: (arg: string) => `没有「${arg}」这个语言，可用 zh、en、auto。`,
 }
 
 const EN: typeof ZH = {
@@ -92,6 +111,10 @@ const EN: typeof ZH = {
   cacheHit: (p: number) => `cache hits ${p}%`,
   cacheCold: 'cache expired',
   lastTurn: 'last turn',
+  turnCost: (usd: string) => `cost ${usd}`,
+  copy: '⧉ copy',
+  copied: "Copied this turn's answer",
+  copyFailed: (why: string) => `Could not copy (${why})`,
   ctxUsed: (u: string, w: string) => `${u} / ${w} used`,
   ctxCompact: (t: string) => `${t} to auto-compact`,
   ctxGrew: (t: string) => `last turn ${t}`,
@@ -102,6 +125,8 @@ const EN: typeof ZH = {
   views: { full: 'everything', limits: 'limits line only', off: 'hidden (type /gauge-view to bring it back)' },
   viewSet: (what: string) => `Usage gauge: ${what}.`,
   viewUnknown: (arg: string) => `Unknown view "${arg}". Use full, limits or off.`,
+  langSet: (isAuto: boolean) => `Usage gauge language: English${isAuto ? ' (auto)' : ''}.`,
+  langUnknown: (arg: string) => `Unknown language "${arg}". Use zh, en or auto.`,
 }
 
 export const STRINGS: Record<Lang, typeof ZH> = { zh: ZH, en: EN }

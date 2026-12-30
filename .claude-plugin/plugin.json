@@ -1,6 +1,6 @@
 {
   "name": "usage-gauge",
-  "version": "0.10.1",
+  "version": "0.11.0",
   "license": "MIT",
   "description": "Colored usage rows under the prompt: context window, 5-hour, 7-day and per-model (Fable) limits, session activity, prompt cache lifetime and hit rate, and what the last turn cost; warnings near the limits, /gauge for details and /gauge-view to switch views.",
   "author": {
@@ -96,6 +96,12 @@
       "type": "boolean",
       "title": "Last turn summary",
       "description": "Show what the last turn added to the context and how long it took.",
+      "default": true
+    },
+    "turnFooter": {
+      "type": "boolean",
+      "title": "Cost and copy on each turn's end line",
+      "description": "After 'Baked for 3s', show what the turn cost and a ⧉ button that copies its answer.",
       "default": true
     },
     "language": {

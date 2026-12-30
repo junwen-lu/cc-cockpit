@@ -5,7 +5,7 @@ English | [简体中文](README.zh-CN.md)
 A Claude Code mod that keeps Claude's usage in view in three lines under the prompt's hint line:
 the context window, your limits, and the rest.
 
-![usage-gauge under the Claude Code prompt](docs/screenshot-en.svg)
+![usage-gauge under the Claude Code prompt](docs/screenshot-en.png)
 
 ```
 ⏵⏵ bypass permissions on
@@ -14,7 +14,7 @@ Context ▰▰▰▰▱ 72% · 286k / 400k used · 81k to auto-compact · compac
 Session 33m · 2 turns · cache hits 99% · last turn 2m24s
 ```
 
-In Chinese (`language` follows Claude Code's own language setting):
+In Chinese (by default it follows Claude Code's own language; switch any time with `/gauge-lang`):
 
 ```
 上下文 ▰▰▰▰▱ 72% · 已用 286k / 400k · 距自动压缩 81k · 已压缩1次 · Opus 5.5
@@ -44,6 +44,16 @@ go first: on the context line the model, the last turn, then the compaction deta
 limits line the names shorten (`5h`, `Week`, `Fable`), then reset times give way to run-out
 forecasts, then the bars go; on the last line the last turn and the turn count.
 
+Each turn's end line gets what the turn cost and a copy button:
+
+```
+✻ Baked for 1m 8s · cost ~$0.42 ⧉ copy
+```
+
+Click **⧉ copy** to put that turn's answer on the clipboard (the terminal's clipboard, as
+`/copy` writes it). The cost is the session cost's growth over the turn, an estimate on a
+subscription.
+
 When a limit that reached its critical level resets, a system notification tells you, so you
 need not watch the terminal while you wait.
 
@@ -54,6 +64,10 @@ shortly before an idle session's prompt cache expires.
 Type **`/gauge-view`** to switch views: with no argument it cycles **full** → **limits**
 (the limits line alone) → **off**; or name one, `/gauge-view limits`. The choice is kept across
 sessions. It works while Claude is still answering.
+
+Type **`/gauge-lang`** to switch between Chinese and English: with no argument it toggles;
+`/gauge-lang zh`, `/gauge-lang en`, or `/gauge-lang auto` to follow Claude Code's language
+again. The choice is kept across sessions and outranks the `language` setting.
 
 Type **`/gauge`** for the details: context tokens by category, each window's reset time,
 the prompt cache's TTL, last miss cause and session hit rate, and the cost estimate.
@@ -91,6 +105,7 @@ Set these in `/config` (or when installing):
 | `refreshSeconds` | 30 | countdown refresh between turns |
 | `showSession` | true | session details on the last line |
 | `showLastTurn` | true | what the last turn added and took |
+| `turnFooter` | true | cost and a ⧉ copy button on each turn's end line |
 
 ## Install
 
