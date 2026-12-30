@@ -111,7 +111,7 @@ Fable 这类按模型计的每周额度，Claude Code 不提供给 mod。所以�
 - **不走订阅计费时不请求**：使用 Bedrock、Vertex、Foundry、API key、key helper 或网关时，只显示 Claude Code 自己提供的数据：上下文、缓存、费用、速度和 token。
 - **自定义配置目录**：设置了 `CLAUDE_CONFIG_DIR` 时，只读取该目录下的 `.credentials.json`，因为默认的钥匙串条目可能属于另一个账号；没有这个文件就不显示按模型计的额度。
 
-除此之外没有任何数据离开你的电脑：没有统计，也不访问其他地址。
+除此之外没有任何数据离开你的电脑：没有统计，也不访问其他地址。发现安全问题请私下报告，方法见 [SECURITY.md](SECURITY.md#安全问题)。
 
 ## 兼容性
 

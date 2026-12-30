@@ -132,7 +132,8 @@ key helper or a gateway. The gauge then shows what Claude Code reports: context,
 speed and tokens. With `CLAUDE_CONFIG_DIR` set, only that folder's `.credentials.json` is read, as
 the default keychain item may be another account's; without that file the per-model gauges stay hidden.
 
-Nothing else leaves your machine: no analytics, no other host.
+Nothing else leaves your machine: no analytics, no other host. To report a security problem
+privately, see [SECURITY.md](SECURITY.md).
 
 ## Compatibility
 
