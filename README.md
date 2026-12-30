@@ -10,16 +10,16 @@ the context window, your limits, and the rest.
 ![usage-gauge under the Claude Code prompt](docs/screenshot-en.png)
 
 ```
-Context [██████░░] 72% · 286k / 400k used · 81k to auto-compact · compacted 1× · Opus 5.6 (High)
-5-hour [░░░│░░░░░] 5%   Weekly [██████░│░] 72%   Fable weekly [███████│░] 89.5% runs out in ~17h · resets in 1d
+Context ██████░░ 72% · 286k / 400k used · 81k to auto-compact · compacted 1× · Opus 5.6 (High)
+5-hour ▒▒▒░░░░░ 5%   Weekly ██████▒░ 72%   Fable weekly ███████░ 89.5% runs out in ~17h · resets in 1d
 Session 33m · 2 turns · cache hits 99% · last turn 2m24s
 ```
 
 In Chinese (by default it follows Claude Code's own language; switch any time with `/gauge-lang`):
 
 ```
-上下文 [██████░░] 72% · 已用 286k / 400k · 距自动压缩 81k · 已压缩1次 · Opus 5.6 (High)
-5小时额度 [░░░│░░░░░] 5%   本周额度 [██████░│░] 72%   Fable本周 [███████│░] 89.5% 约17小时后用完 · 1天后重置
+上下文 ██████░░ 72% · 已用 286k / 400k · 距自动压缩 81k · 已压缩1次 · Opus 5.6 (High)
+5小时额度 ▒▒▒░░░░░ 5%   本周额度 ██████▒░ 72%   Fable本周 ███████░ 89.5% 约17小时后用完 · 1天后重置
 会话 33分钟 · 2轮对话 · 缓存命中 99% · 上一轮 2分24秒
 ```
 
@@ -34,8 +34,8 @@ In Chinese (by default it follows Claude Code's own language; switch any time wi
   as **Fable** when your subscription has them. A limit shows when it resets only once it needs
   attention (yellow at 80%, red at 95%), or when at its pace it will **run out before it resets**:
   the pace of the last two hours when there is one, else the window's average so far.
-  The `│` on a limit's bar is where an even use until the reset would be by now: filled short of it
-  is room to spare; past it the line turns red and the cells beyond it yellow. Turn it off with `paceMark`.
+  A limit's bar also sets the use against an even one until the reset: dark green (`▒` above) is what
+  an even use would have reached by now, so room to spare, and red is what is used past it. Turn it off with `paceMark`.
 - **Last line** (dim): session age, turns, running background tasks, prompt-cache hit rate and how long
   the cache stays warm (yellow in its last five minutes; "cache expired" once it has), the estimated cost when billed per token, and how long the last turn took.
 
@@ -153,8 +153,8 @@ Set these in `/config` (or when installing):
 | `resetNotify` | true | system notification when a limit at its critical level resets |
 | `showCost` | auto | `auto` (only per-token billing), `always`, `never` |
 | `barWidth` | 8 | cells per gauge; 0 = percentages only |
-| `barStyle` | block | `block` [█░], `shade` ▰▱, `line` ━, `dots` ●○ |
-| `paceMark` | true | draw a `│` on each limit's bar where an even use would be by now |
+| `barStyle` | block | `block` █, `shade` ▰▱, `line` ━, `dots` ●○ |
+| `paceMark` | true | set each limit's bar against an even use: dark green = to spare, red = past it |
 | `language` | auto | `auto` (Claude Code's language, then the locale), `zh`, `en` |
 | `refreshSeconds` | 30 | countdown refresh between turns |
 | `speedWarn` | 50 | an output speed under this is yellow, tok/s |

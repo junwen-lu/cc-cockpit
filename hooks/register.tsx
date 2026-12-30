@@ -8,7 +8,6 @@ import { isLang, LANGS, nextLang, pickLang, STRINGS, type Lang } from './i18n'
 import {
   allLimits,
   barPieces,
-  bracketsOf,
   COLOR,
   crossings,
   DEFAULTS,
@@ -818,32 +817,23 @@ export const register: Register = (on, options) => {
     const gauge = (item: Item, f: Fit) => {
       const { forecast, note } = shownNotes(item, f)
       const isCalm = item.level === 'ok'
-      const { open, close } = bracketsOf(l.style)
       return (
         <Text>
           <Text dimColor>{shownName(item, f)} </Text>
-          {f.bar > 0 && open && <Text dimColor>{open}</Text>}
-          {barPieces(item.percent, f.bar, l.style, item.even).map((p, i, all) => {
-            const used = COLOR[item.level]
-            // Past an even use is yellow, unless the limit's own level says more.
-            const over = isCalm ? 'warning' : used
-            const isPast = all[i + 1]?.kind === 'over'
-            if (l.style !== 'block') {
-              if (p.kind === 'line') return <Text color={isPast ? 'error' : 'text'}>{p.text}</Text>
-              return <Text color={p.kind === 'empty' ? 'inactive' : p.kind === 'over' ? over : used}>{p.text}</Text>
-            }
-            // Blocks are solid: each cell has its colour behind it too, so none shows a gap.
-            if (p.kind !== 'line') {
-              const fill = p.kind === 'empty' ? 'subtle' : p.kind === 'over' ? over : used
-              return <Text color={fill} backgroundColor={fill}>{p.text}</Text>
-            }
-            // The themes' own red is too pale to read on yellow.
-            if (isPast) return <Text color="#d70000" backgroundColor={over}>┃</Text>
-            // Right at the end of the used cells, the line takes their colour and its far edge.
-            if (all[i - 1]?.kind === 'used') return <Text color="text" backgroundColor={used}>▕</Text>
-            return <Text color="text" backgroundColor="subtle">{p.text}</Text>
+          {barPieces(item.percent, f.bar, l.style, item.even).map(p => {
+            const isBlock = l.style === 'block'
+            const color = {
+              used: COLOR[item.level],
+              over: 'error',
+              // The theme's quiet green: dark on a dark screen, pale on a light one.
+              spare: 'diffAdded',
+              empty: isBlock ? 'subtle' : 'inactive',
+            }[p.kind]
+            // Blocks are drawn as squares, as tall as the text: full blocks fill the row
+            // and touch the bar above.
+            return <Text color={color}>{isBlock ? '■'.repeat(p.text.length) : p.text}</Text>
           })}
-          {f.bar > 0 && <Text dimColor>{close} </Text>}
+          {f.bar > 0 && <Text> </Text>}
           {isCalm ? <Text>{item.percent}%</Text> : <Text color={COLOR[item.level]}>{item.percent}%</Text>}
           {forecast && <Text color={item.isSoon ? 'error' : 'warning'}> {forecast}</Text>}
           {forecast && note && <Text dimColor>{SEP}</Text>}

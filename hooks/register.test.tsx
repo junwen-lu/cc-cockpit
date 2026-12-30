@@ -25,11 +25,11 @@ test('gauges carry levels and reset countdowns', async () => {
 })
 
 test('bars and durations', async () => {
-  expect(barText(42, 8, 'block')).toBe('[███░░░░░]')
-  expect(barText(13, 8, 'block', 46)).toBe('[█░░░│░░░░]')
+  expect(barText(42, 8, 'block')).toBe('███░░░░░')
+  expect(barText(13, 8, 'block', 46)).toBe('█▒▒▒░░░░')
   expect(barText(42, 8, 'dots')).toBe('●●●○○○○○')
-  expect(barText(13, 5, 'shade', 46)).toBe('▰▱│▱▱▱')
-  expect(barText(120, 4, 'block')).toBe('[████]')
+  expect(barText(13, 5, 'shade', 46)).toBe('▰▱▱▱▱')
+  expect(barText(120, 4, 'block')).toBe('████')
   expect(barText(42, 0, 'block')).toBe('')
   expect(duration(45_000)).toBe('45s')
   expect(duration(12 * 60_000)).toBe('12m')
@@ -81,21 +81,21 @@ test('layout: context, limits and the rest, a line each, in Chinese and English'
   }
   const zh: Config = { ...DEFAULTS, lang: 'zh' }
   expect(layoutText(layout(s, zh, null, act, turn))).toEqual([
-    '上下文 [███░░░░░] 42% · 已用 84k / 200k · 距自动压缩 236k · 上一轮 +19k · Opus 5.5 (High)',
-    '5小时额度 [█████│██░] 83% 2小时5分后重置   本周额度 [████│█░░░] 61%',
+    '上下文 ███░░░░░ 42% · 已用 84k / 200k · 距自动压缩 236k · 上一轮 +19k · Opus 5.5 (High)',
+    '5小时额度 ███████░ 83% 2小时5分后重置   本周额度 █████░░░ 61%',
     '会话 33分钟 · 2轮对话 · 缓存命中 90%（剩 47分钟） · 上一轮 2分24秒',
   ])
   expect(layoutText(layout(s, DEFAULTS, null, act, turn))).toEqual([
-    'Context [███░░░░░] 42% · 84k / 200k used · 236k to auto-compact · last turn +19k · Opus 5.5 (High)',
-    '5-hour [█████│██░] 83% resets in 2h05m   Weekly [████│█░░░] 61%',
+    'Context ███░░░░░ 42% · 84k / 200k used · 236k to auto-compact · last turn +19k · Opus 5.5 (High)',
+    '5-hour ███████░ 83% resets in 2h05m   Weekly █████░░░ 61%',
     'Session 33m · 2 turns · cache hits 90% (47m left) · last turn 2m24s',
   ])
   // Narrow terminals drop the bars; the summary can be turned off.
   const narrow = layout(s, { ...zh, showSession: false, showLastTurn: false }, null, act, turn, 50)
-  expect(layoutText(narrow)).toEqual(['上下文 [███░░░░░] 42% · 已用 84k / 200k', '5小时 83% 2小时5分后重置   本周 61%'])
+  expect(layoutText(narrow)).toEqual(['上下文 ███░░░░░ 42% · 已用 84k / 200k', '5小时 83% 2小时5分后重置   本周 61%'])
   // The quick views.
   expect(layoutText(layout(s, DEFAULTS, null, act, turn, 200, 'limits'))).toEqual([
-    '5-hour [█████│██░] 83% resets in 2h05m   Weekly [████│█░░░] 61%',
+    '5-hour ███████░ 83% resets in 2h05m   Weekly █████░░░ 61%',
   ])
   expect(layoutText(layout(s, DEFAULTS, null, act, turn, 200, 'off'))).toEqual([])
   // In the cache's last five minutes the countdown turns yellow.
@@ -131,7 +131,7 @@ test('context follows the compaction window, as /context does', async () => {
   expect(snapshot(u, NOW, NOW).ctx).toBe(29)
   expect(snapshot(u, NOW, NOW, 2_000_000).ctxWindow).toBe(1_000_000)
   const zh: Config = { ...DEFAULTS, lang: 'zh' }
-  expect(layoutText(layout(s, zh, null, null, null))[0]).toBe('上下文 [██████░░] 72% · 已用 286k / 400k')
+  expect(layoutText(layout(s, zh, null, null, null))[0]).toBe('上下文 ██████░░ 72% · 已用 286k / 400k')
 })
 
 test('view cycling and naming', async () => {
@@ -247,18 +247,18 @@ test('colour thresholds follow the settings', async () => {
   expect([0.49, 0.5, 2].map(n => usdColor(n, DEFAULTS))).toEqual(['success', 'warning', 'error'])
 })
 
-test("a limit's bar has a line where an even use would be", async () => {
-  // Used u, over o, empty -, the line |.
-  const sign = { used: 'u', over: 'o', empty: '-', line: '|' }
+test("a limit's bar sets its use against an even one", async () => {
+  // Used u, over o, spare s, empty -.
+  const sign = { used: 'u', over: 'o', spare: 's', empty: '-' }
   const draw = (used: number, even?: number, width = 5) =>
     barPieces(used, width, 'block', even).map(x => sign[x.kind].repeat([...x.text].length)).join('')
-  expect(draw(3, 60)).toBe('---|--') // slower than even
-  expect(draw(13, 46)).toBe('u-|---')
-  expect(draw(83, 58)).toBe('uuu|o-') // faster
-  expect(draw(89.5, 88)).toBe('uuuu|-') // about even
-  expect(draw(74, 88)).toBe('uuuu-|') // the same cell, but clearly slower
-  expect(draw(88, 74)).toBe('uuu|o-') // and faster
-  expect([draw(0, 0), draw(100, 100), draw(100, 60)]).toEqual(['|-----', 'uuuuu|', 'uuu|oo'])
+  expect(draw(3, 60)).toBe('sss--') // slower than even
+  expect(draw(13, 46)).toBe('us---')
+  expect(draw(83, 58)).toBe('uuuo-') // faster
+  expect(draw(89.5, 88)).toBe('uuuu-') // about even
+  expect(draw(74, 88)).toBe('uuuus') // the same cell, but clearly slower
+  expect(draw(88, 74)).toBe('uuuo-') // and faster
+  expect([draw(0, 0), draw(100, 100), draw(100, 60)]).toEqual(['-----', 'uuuuu', 'uuuoo'])
   expect([draw(42), draw(42, 50, 0)]).toEqual(['uu---', '']) // no pace known, as for the context; no bar
 })
 

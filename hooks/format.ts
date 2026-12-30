@@ -151,19 +151,15 @@ export function level(percent: number, warn: number, critical: number): Level {
 export const BAR_STYLES = ['block', 'line', 'dots', 'shade'] as const
 export type BarStyle = (typeof BAR_STYLES)[number]
 
-type Glyphs = { full: string; empty: string; open: string; close: string }
+type Glyphs = { full: string; spare: string; empty: string }
 
+// As plain text; on screen the colours tell the cells apart.
 const GLYPHS: Record<BarStyle, Glyphs> = {
-  block: { full: '█', empty: '░', open: '[', close: ']' },
-  line: { full: '━', empty: '━', open: '', close: '' },
-  dots: { full: '●', empty: '○', open: '', close: '' },
-  shade: { full: '▰', empty: '▱', open: '', close: '' },
+  block: { full: '█', spare: '▒', empty: '░' },
+  line: { full: '━', spare: '━', empty: '━' },
+  dots: { full: '●', spare: '○', empty: '○' },
+  shade: { full: '▰', spare: '▱', empty: '▱' },
 }
-
-/** The line an even use would have reached; as tall as its row, so it joins the blocks. */
-const EVEN_LINE = '│'
-
-export const bracketsOf = (style: BarStyle): Pick<Glyphs, 'open' | 'close'> => GLYPHS[style]
 
 /** Where a limit would be if used evenly: the part of its window gone by, as a percent. */
 export function evenPercent(l: Limit, now: number): number | undefined {
@@ -173,18 +169,17 @@ export function evenPercent(l: Limit, now: number): number | undefined {
   return Math.round((1 - (reset - now) / length) * 100)
 }
 
-/** A run of a bar's cells: used, over (used past the line), empty, or the line itself. */
-export type BarPiece = { text: string; kind: 'used' | 'over' | 'empty' | 'line' }
+/** A run of a bar's cells: used, over (used past an even use), spare (an even use would have reached them) or empty. */
+export type BarPiece = { text: string; kind: 'used' | 'over' | 'spare' | 'empty' }
 
 /**
- * A bar's pieces in order, brackets left out. Given `even`, the percent an even use would
- * be at by now, a line stands there between the cells, one column more. Few cells round
- * much away, so a use and a line that round to the same cell but differ by half a cell or
- * more are told apart.
+ * A bar's pieces in order, set against `even`, the percent an even use would be at by
+ * now. Few cells round much away, so two that round to the same cell but differ by half
+ * a cell or more are told apart; closer ones are on pace, and the bar is a plain one.
  */
 export function barPieces(percent: number, width: number, style: BarStyle, even?: number): BarPiece[] {
   if (width <= 0) return []
-  const { full, empty } = GLYPHS[style]
+  const { full, spare, empty } = GLYPHS[style]
   const clamp = (cells: number) => Math.min(width, Math.max(0, cells))
   const cellsOf = (p: number) => clamp(Math.round((p / 100) * width))
   const n = cellsOf(percent)
@@ -192,20 +187,16 @@ export function barPieces(percent: number, width: number, style: BarStyle, even?
   if (even !== undefined && at === n && Math.abs(even - percent) >= 50 / width) at = clamp(at + Math.sign(even - percent))
   const pieces: BarPiece[] = [
     { text: full.repeat(Math.min(n, at)), kind: 'used' },
-    { text: empty.repeat(Math.max(0, at - n)), kind: 'empty' },
-    { text: even === undefined ? '' : EVEN_LINE, kind: 'line' },
     { text: full.repeat(Math.max(0, n - at)), kind: 'over' },
+    { text: spare.repeat(Math.max(0, at - n)), kind: 'spare' },
     { text: empty.repeat(width - Math.max(n, at)), kind: 'empty' },
   ]
   return pieces.filter(x => x.text)
 }
 
-/** A bar as plain text, brackets and line included. */
-export function barText(percent: number, width: number, style: BarStyle, even?: number): string {
-  if (width <= 0) return ''
-  const { open, close } = GLYPHS[style]
-  return open + barPieces(percent, width, style, even).map(x => x.text).join('') + close
-}
+/** A bar as plain text. */
+export const barText = (percent: number, width: number, style: BarStyle, even?: number): string =>
+  barPieces(percent, width, style, even).map(x => x.text).join('')
 
 export function showsCost(s: Snapshot, c: Config): boolean {
   if (s.usd === undefined || c.showCost === 'never') return false

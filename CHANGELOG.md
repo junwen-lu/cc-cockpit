@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.1 — 2026-12-30
+
+- Bars are as tall as the text. In 0.13.0 they filled the whole row in some terminals, iTerm2
+  among them, and touched the bar above.
+- No line on the limit bars any more: dark green is what an even use would have reached by now, so
+  room to spare, and red is what is used past it.
+
 ## 0.13.0 — 2026-12-30
 
 - The end line says why a turn cost much, such as `cost: $1.62 (cache expired, 180k cached again)` or
