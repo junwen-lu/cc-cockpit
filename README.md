@@ -144,6 +144,10 @@ claude plugin validate .
 claude plugin test .
 ```
 
+## Changes
+
+See [CHANGELOG.md](CHANGELOG.md).
+
 ## License
 
 MIT

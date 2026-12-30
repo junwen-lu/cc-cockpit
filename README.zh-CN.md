@@ -144,6 +144,10 @@ claude plugin validate .
 claude plugin test .
 ```
 
+## 更新记录
+
+见 [CHANGELOG.md](CHANGELOG.md)（英文）。
+
 ## 许可证
 
 MIT
