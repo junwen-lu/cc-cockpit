@@ -4,12 +4,13 @@ English | [简体中文](README.zh-CN.md)
 
 [![test](https://github.com/junwen-lu/cc-cockpit/actions/workflows/test.yml/badge.svg)](https://github.com/junwen-lu/cc-cockpit/actions/workflows/test.yml)
 
-A Claude Code mod that keeps Claude's usage in view in three lines under the prompt's hint line:
-the context window, your limits, and the rest.
+A Claude Code mod that keeps Claude's usage in view under the prompt's hint line, a line each:
+the repository you are in, the context window, your limits, and the session.
 
 ![cc-cockpit under the Claude Code prompt](docs/screenshot-en.png)
 
 ```
+Repo my-app · feat/login · 3 files changed +120 -4 · 2 unpushed
 Context ██████░░ 72% · 286k / 400k used · 81k to auto-compact · compacted 1× · Opus 5.6 (High)
 5-hour ▒▒▒░░░░░ 5%   Weekly ██████▒░ 72%   Fable weekly ███████░ 89.5% runs out in ~17h · resets in 1d
 Session 33m · 2 turns · cache hits 99% · last turn 2m24s
@@ -18,11 +19,17 @@ Session 33m · 2 turns · cache hits 99% · last turn 2m24s
 In Chinese (by default it follows Claude Code's own language; switch any time with `/gauge-lang`):
 
 ```
+仓库 my-app · feat/login · 已改 3 个文件 +120 -4 · 未推送 2 个提交
 上下文 ██████░░ 72% · 已用 286k / 400k · 距自动压缩 81k · 已压缩1次 · Opus 5.6 (高)
 5小时额度 ▒▒▒░░░░░ 5%   本周额度 ██████▒░ 72%   Fable本周 ███████░ 89.5% 约17小时后用完 · 1天后重置
 会话 33分钟 · 2轮对话 · 缓存命中 99% · 上一轮 2分24秒
 ```
 
+- **Repository line**, when the folder is in one: its name (the remote's, else the folder's), the branch
+  (`detached` and the commit when on none), `worktree` in a linked one, conflicts, files changed since the last
+  commit with their lines, and commits no remote has yet. What is zero is left out. It is read through
+  Claude Code after each turn and every `refreshSeconds`, so a branch switched elsewhere shows within
+  half a minute. Turn it off with `showRepo`.
 - **Context line**: how full the window is (measured as `/context` does: against your
   `autoCompactWindow` when it is smaller than the model's window), tokens used, how far until auto-compaction, what the
   last turn added, how many times this session has compacted (yellow from 3: early details may
@@ -37,10 +44,10 @@ In Chinese (by default it follows Claude Code's own language; switch any time wi
   A limit's bar also sets the use against an even one until the reset: the muted green (`▒` above; dark
   on a dark theme, pale on a light one) is what an even use would have reached by now, so room to spare,
   and red is what is used past it. Turn it off with `paceMark`.
-- **Last line** (dim): session age, turns, running background tasks, prompt-cache hit rate and how long
+- **Session line** (dim): session age, turns, running background tasks, prompt-cache hit rate and how long
   the cache stays warm (yellow in its last five minutes; "cache expired" once it has), the estimated cost when billed per token, and how long the last turn took.
 
-Everything is grey except the bars and the model, and any other figure only turns colour when it needs attention.
+Everything is grey except the bars, the model and the changed lines, and any other figure only turns colour when it needs attention.
 `/gauge` has the rest: context by category, auto-compaction distance, the model, tool calls,
 per-turn tokens, reset times, the cache's last miss cause and the cost.
 
@@ -51,7 +58,8 @@ Gauges are green, turn yellow at the warning threshold and red at the critical o
 Each line fits the terminal's width and never wraps. In a narrow window the least important parts
 go first: on the context line the model, the last turn, then the compaction details; on the
 limits line the names shorten (`5h`, `Week`, `Fable`), then reset times give way to run-out
-forecasts, then the bars shorten and go; on the last line the last turn and the turn count.
+forecasts, then the bars shorten and go; on the session line the last turn and the turn count; on the
+repository line the changes, then the commits to push, and the branch last.
 
 ## Turn end line
 
@@ -195,7 +203,8 @@ Set these in `/config` (or when installing):
 | `costCritical` | 2 | a turn's cost from this is red, $ |
 | `costReason` | true | say why a turn cost much |
 | `history` | true | keep each day's cost and tokens for `/gauge-history`, on this machine only |
-| `showSession` | true | session details on the last line |
+| `showRepo` | true | the repository, its branch, uncommitted changes and unpushed commits |
+| `showSession` | true | the session line |
 | `showLastTurn` | true | what the last turn added and took |
 | `turnFooter` | true | cost, output speed, tokens and a ⧉ copy button on each turn's end line |
 | `replySpeed` | true | the output speed under each reply |

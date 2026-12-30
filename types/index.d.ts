@@ -23,6 +23,22 @@ export type Snapshot = {
   hasUnknownPrice?: boolean
 }
 
+/** The working copy the session is in: what it is on, and what is not committed or pushed. */
+export type Repo = {
+  name: string
+  /** Absent on none (a detached HEAD): `revision` says where it stands. */
+  branch?: string
+  revision?: string
+  isWorktree: boolean
+  /** Files changed since the last commit, untracked ones too, and their lines. */
+  changed: number
+  added: number
+  removed: number
+  conflicts: number
+  /** Commits no remote has. */
+  unpushed: number
+}
+
 /** What the session has done, counted by the gauge. */
 export type Activity = {
   turns: number
@@ -46,6 +62,7 @@ export type Activity = {
   window?: number
   /** Compactions of the main conversation this session. */
   compactions?: number
+  repo?: Repo
 }
 
 /** Readings of each limit, by kind, for the run-out forecast: [time ms, percent]. */

@@ -18,6 +18,8 @@ export type Config = {
   barStyle: BarStyle
   paceMark: boolean
   refreshSeconds: number
+  /** Show the repository, its branch and what is not committed or pushed. */
+  showRepo: boolean
   showSession: boolean
   showLastTurn: boolean
   turnFooter: boolean
@@ -46,6 +48,7 @@ export const DEFAULTS: Config = {
   barStyle: 'block',
   paceMark: true,
   refreshSeconds: 30,
+  showRepo: true,
   showSession: true,
   showLastTurn: true,
   turnFooter: true,
@@ -79,6 +82,7 @@ export function readConfig(o: PluginOptions): Config {
     barWidth: Math.round(num(o.barWidth, DEFAULTS.barWidth, 0, 40)),
     barStyle: BAR_STYLES.find(x => x === o.barStyle) ?? DEFAULTS.barStyle,
     refreshSeconds: num(o.refreshSeconds, DEFAULTS.refreshSeconds, 5, 600),
+    showRepo: typeof o.showRepo === 'boolean' ? o.showRepo : DEFAULTS.showRepo,
     showSession: typeof o.showSession === 'boolean' ? o.showSession : DEFAULTS.showSession,
     showLastTurn: typeof o.showLastTurn === 'boolean' ? o.showLastTurn : DEFAULTS.showLastTurn,
     turnFooter: typeof o.turnFooter === 'boolean' ? o.turnFooter : DEFAULTS.turnFooter,

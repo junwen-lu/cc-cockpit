@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.0 — 2026-12-30
+
+- A new first line shows the repository you are in: its name, the branch, conflicts, uncommitted changes and
+  commits not pushed yet. Turn it off with `showRepo`.
+
 ## 0.15.0 — 2026-12-30
 
 - **The plugin is now called `cc-cockpit`**, as it shows more than usage. The commands keep their names.

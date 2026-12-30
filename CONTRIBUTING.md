@@ -26,6 +26,7 @@ the type check runs only on your machine, so run it before a pull request.
 | `hooks/model.ts` | the model and effort in use |
 | `hooks/turns.ts` | what each turn cost and used |
 | `hooks/speed.ts` | which reply a request's speed belongs to |
+| `hooks/repo.ts` | the repository the session is in |
 | `hooks/ledger.ts` | recording the history |
 | `hooks/state.ts` | the state shared by the files above, and the settings in use |
 
@@ -36,7 +37,7 @@ These work without Claude Code, on values alone, and most tests are for them:
 | `hooks/config.ts` | the settings, checked and filled in |
 | `hooks/figures.ts` | the figures: a reading, limits, what to warn of |
 | `hooks/forecast.ts` | when a limit runs out at its pace |
-| `hooks/layout.ts` | the three lines: what goes in each, bars, fitting a width |
+| `hooks/layout.ts` | the lines under the prompt: what goes in each, bars, fitting a width |
 | `hooks/text.ts` | figures as text, and their colours |
 | `hooks/details.ts` | the `/gauge` report |
 | `hooks/history.ts` | the days kept, and the `/gauge-history` report |

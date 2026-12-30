@@ -1,8 +1,8 @@
-import type { Account, Activity, Pace, Snapshot, Turn, View } from '../types'
+import type { Account, Activity, Pace, Repo, Snapshot, Turn, View } from '../types'
 import type { BarStyle, Config } from './config'
 import { allLimits, hitRate, level, nameOf, resetSpan, type Level } from './figures'
 import { evenPercent, runsOutIn } from './forecast'
-import { span, spent, STRINGS } from './i18n'
+import { span, spent, STRINGS, type Lang } from './i18n'
 import { cells, costText, GAP, modelSegs, SEP, signed, tokens, type Seg } from './text'
 
 type Glyphs = { full: string; spare: string; empty: string }
@@ -84,6 +84,7 @@ export type Layout = {
   limits: Item[]
   fit: Fit
   other: Part[]
+  repo: Part[]
   style: BarStyle
 }
 
@@ -140,6 +141,7 @@ export function fit(l: Layout, room: number): Layout {
   ]
   out.fit = steps.find(fits) ?? (steps.at(-1) as Fit)
   out.other = keepFitting(l.other, room, '')
+  out.repo = keepFitting(l.repo, room, '')
   return out
 }
 
@@ -151,12 +153,34 @@ export function showsCost(s: Snapshot, c: Config): boolean {
 
 const hitColor = (pct: number): Seg['color'] => (pct >= 80 ? 'success' : pct >= 50 ? 'warning' : 'error')
 
+const BRANCH_CELLS = 40
+
+/** The repository's line: name and branch, then what is there only when it is: conflicts, changes, commits to push. */
+function repoParts(r: Repo, lang: Lang): Part[] {
+  const t = STRINGS[lang]
+  const branch = r.branch ?? t.detached(r.revision?.slice(0, 7) ?? '')
+  const parts: Part[] = [
+    { segs: [{ text: `${t.repo} ${r.name}`, dim: true }], rank: 2 },
+    { segs: [{ text: branch.length > BRANCH_CELLS ? `${branch.slice(0, BRANCH_CELLS - 1)}…` : branch, color: r.branch ? undefined : 'warning' }], rank: 0 },
+  ]
+  if (r.isWorktree) parts.push({ segs: [{ text: t.worktree, dim: true }], rank: 5 })
+  if (r.conflicts > 0) parts.push({ segs: [{ text: t.conflicts(r.conflicts), color: 'error' }], rank: 1 })
+  if (r.changed > 0) {
+    const segs: Seg[] = [{ text: t.changed(r.changed), dim: true }]
+    if (r.added > 0) segs.push({ text: ` +${r.added}`, color: 'success' })
+    if (r.removed > 0) segs.push({ text: ` -${r.removed}`, color: 'error' })
+    parts.push({ segs, rank: 4 })
+  }
+  if (r.unpushed > 0) parts.push({ segs: [{ text: t.unpushed(r.unpushed), dim: true }], rank: 3 })
+  return parts
+}
+
 /**
  * The context line holds the window's gauge, tokens used, the distance to
  * auto-compaction, compactions, what the last turn added and the model; the
  * limits line every limit, with a reset time only on one that needs attention
  * or will run out first; the last line the session, the cache and the last
- * turn. `columns` cuts each line to fit (see `fit`).
+ * turn. Above them, in a repository, its branch and changes. `columns` cuts each line to fit (see `fit`).
  */
 export function layout(
   s: Snapshot,
@@ -175,6 +199,7 @@ export function layout(
     limits: [],
     fit: { isShort: false, notes: 'all', bar: c.barWidth },
     other: [],
+    repo: [],
     style: c.barStyle,
   }
   if (view === 'off') return out
@@ -251,6 +276,7 @@ export function layout(
     }
     if (c.showLastTurn && turn) other.push({ segs: [{ text: `${t.lastTurn} ${spent(turn.durationMs, c.lang)}`, dim: true }], rank: 6 })
   }
+  if (view === 'full' && c.showRepo && act?.repo) out.repo = repoParts(act.repo, c.lang)
   // The prompt's footer is indented, and a line that fills the row may wrap:
   // keep four cells back from the terminal's width.
   return fit(out, columns - 4)
@@ -259,6 +285,7 @@ export function layout(
 /** The layout as plain lines, for tests and the details command. */
 export function layoutText(l: Layout): string[] {
   const lines: string[] = []
+  if (l.repo.length > 0) lines.push(partsText(l.repo))
   if (l.context) {
     const head = gaugeText(l.context, { isShort: false, notes: 'all', bar: l.ctxBar }, l.style)
     lines.push([head, partsText(l.contextInfo)].filter(Boolean).join(SEP))
