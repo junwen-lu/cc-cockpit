@@ -39,10 +39,14 @@ per-turn tokens, reset times, the cache's last miss cause and the cost.
 
 Gauges are green, turn yellow at the warning threshold and red at the critical one.
 
+## Narrow windows
+
 Each line fits the terminal's width and never wraps. In a narrow window the least important parts
 go first: on the context line the model, the last turn, then the compaction details; on the
 limits line the names shorten (`5h`, `Week`, `Fable`), then reset times give way to run-out
 forecasts, then the bars go; on the last line the last turn and the turn count.
+
+## Turn end line
 
 Under each turn's end line, what the turn cost and a copy button:
 
@@ -51,10 +55,14 @@ Under each turn's end line, what the turn cost and a copy button:
   cost: $0.42     ⧉
 ```
 
-The amount is green under $0.50, yellow under $2 and red from there. In the fullscreen
-terminal, click **⧉** to put that turn's answer on the clipboard; on the main screen, where
-clicks do not reach it, the line reads `⧉ /copy`: Claude Code's `/copy` copies the latest answer. The cost is the session cost's growth over the turn, an estimate on a
-subscription.
+- **Copy**: in the fullscreen terminal, click **⧉** to put that turn's answer on the
+  clipboard; it turns into `✓ copied`. On the main screen clicks do not reach it, so the line
+  reads `⧉ /copy`: Claude Code's own `/copy` copies the latest answer.
+- **Cost**: the session cost's growth over the turn, an estimate on a subscription. Green
+  under $0.50, yellow under $2, red from there. Hidden when `showCost` is `never`.
+- Only turns that end while the mod is loaded get the line. Turn it off with `turnFooter`.
+
+## Reminders
 
 When a limit that reached its critical level resets, a system notification tells you, so you
 need not watch the terminal while you wait.
@@ -62,6 +70,8 @@ need not watch the terminal while you wait.
 Warnings (toasts) appear once each when a rate-limit window passes the warning and critical
 thresholds, when the context window passes its threshold (with a hint to `/compact`), and
 shortly before an idle session's prompt cache expires.
+
+## Commands
 
 Type **`/gauge-view`** to switch views: with no argument it cycles **full** → **limits**
 (the limits line alone) → **off**; or name one, `/gauge-view limits`. The choice is kept across
