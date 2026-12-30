@@ -79,12 +79,12 @@ test('layout: context, limits and the rest, a line each, in Chinese and English'
   expect(layoutText(layout(s, zh, null, act, turn))).toEqual([
     '上下文 ▰▰▱▱▱ 42% · 已用 84k / 200k · 距自动压缩 236k · 上一轮 +19k · Opus 5.5',
     '5小时额度 ▰▰▰▰▱ 83% 2小时5分后重置   本周额度 ▰▰▰▱▱ 61%',
-    '会话 33分钟 · 2轮对话 · 缓存命中 90% · 上一轮 2分24秒',
+    '会话 33分钟 · 2轮对话 · 缓存命中 90%（剩 47分钟） · 上一轮 2分24秒',
   ])
   expect(layoutText(layout(s, DEFAULTS, null, act, turn))).toEqual([
     'Context ▰▰▱▱▱ 42% · 84k / 200k used · 236k to auto-compact · last turn +19k · Opus 5.5',
     '5-hour ▰▰▰▰▱ 83% resets in 2h05m   Weekly ▰▰▰▱▱ 61%',
-    'Session 33m · 2 turns · cache hits 90% · last turn 2m24s',
+    'Session 33m · 2 turns · cache hits 90% (47m left) · last turn 2m24s',
   ])
   // Narrow terminals drop the bars; the summary can be turned off.
   const narrow = layout(s, { ...zh, showSession: false, showLastTurn: false }, null, act, turn, 50)
@@ -94,6 +94,10 @@ test('layout: context, limits and the rest, a line each, in Chinese and English'
     '5-hour ▰▰▰▰▱ 83% resets in 2h05m   Weekly ▰▰▰▱▱ 61%',
   ])
   expect(layoutText(layout(s, DEFAULTS, null, act, turn, 200, 'off'))).toEqual([])
+  // In the cache's last five minutes the countdown turns yellow.
+  const late = layout(snapshot(sub, NOW + 44 * 60_000, NOW - 33 * 60_000), zh, null, act, turn)
+  const cache = late.other.find(p => p.segs[0]?.text.startsWith('缓存命中'))
+  expect(cache?.segs[1]).toEqual({ text: '（剩 3分钟）', color: 'warning' })
   expect(tokens(950)).toBe('950')
   expect(tokens(1_250_000)).toBe('1.3M')
 })

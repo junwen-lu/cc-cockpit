@@ -473,10 +473,14 @@ export function layout(
       const hit = act ? hitRate(act.input) : undefined
       if (s.cache && !s.cache.isWarm) other.push({ segs: [{ text: t.cacheCold, color: 'warning' }], rank: 1 })
       else if (hit !== undefined) {
-        other.push({
-          segs: [hit < 80 ? { text: t.cacheHit(hit), color: hitColor(hit) } : { text: t.cacheHit(hit), dim: true }],
-          rank: hit < 80 ? 1 : 4,
-        })
+        const segs: Seg[] = [hit < 80 ? { text: t.cacheHit(hit), color: hitColor(hit) } : { text: t.cacheHit(hit), dim: true }]
+        // How long the cache stays warm; yellow in the last five minutes, when a message keeps it.
+        const left = s.cache?.expiresAt !== undefined ? s.cache.expiresAt - s.at : 0
+        if (left > 0) {
+          const text = t.cacheLeft(span(left, c.lang))
+          segs.push(left <= 5 * 60_000 ? { text, color: 'warning' } : { text, dim: true })
+        }
+        other.push({ segs, rank: hit < 80 || (left > 0 && left <= 5 * 60_000) ? 1 : 4 })
       }
       if (showsCost(s, c)) other.push({ segs: [{ text: costText(s), dim: true }], rank: 2 })
     }

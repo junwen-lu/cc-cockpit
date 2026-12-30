@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.3 — 2026-12-30
+
+- The last line shows how long the prompt cache stays warm after its hit rate:
+  `缓存命中 96%（剩 47分钟）` / `cache hits 96% (47m left)`, yellow in its last five minutes,
+  when a message keeps it warm.
+
 ## 0.12.2 — 2026-12-30
 
 First tagged release.

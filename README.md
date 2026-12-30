@@ -30,8 +30,8 @@ In Chinese (by default it follows Claude Code's own language; switch any time wi
   as **Fable** when your subscription has them. A limit shows when it resets only once it needs
   attention (yellow at 80%, red at 95%), or when at its pace it will **run out before it resets**:
   the pace of the last two hours when there is one, else the window's average so far.
-- **Last line** (dim): session age, turns, running background tasks, prompt-cache hit rate (or
-  "cache expired"), the estimated cost when billed per token, and how long the last turn took.
+- **Last line** (dim): session age, turns, running background tasks, prompt-cache hit rate and how long
+  the cache stays warm (yellow in its last five minutes; "cache expired" once it has), the estimated cost when billed per token, and how long the last turn took.
 
 Everything is grey except the bars, and a figure only turns colour when it needs attention.
 `/gauge` has the rest: context by category, auto-compaction distance, the model, tool calls,
