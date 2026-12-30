@@ -73,3 +73,53 @@ export function parseAccount(body: string, at: number): Account | null {
   }
   return { at, models, windows }
 }
+
+/**
+ * What the sessions on this machine share about the usage endpoint: when one last asked,
+ * until when it said to wait, and its last answer. Each asking for itself, a few open
+ * sessions are enough to be refused.
+ */
+export type Shared = { triedAt: number; waitUntil?: number; account?: Account }
+
+/** How long an answer is shown when no newer one comes. */
+export const ACCOUNT_KEEP_MS = 3_600_000
+const WAIT_MS = 5 * 60_000
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
+const time = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
+
+function readLimits(v: unknown, now: number): Limit[] {
+  return (Array.isArray(v) ? v : []).flatMap((l: unknown): Limit[] => {
+    if (!isObject(l) || typeof l.kind !== 'string' || typeof l.percent !== 'number') return []
+    const resetsAt = str(l.resetsAt)
+    // Reset since: what is used now is not known.
+    if (resetsAt !== undefined && !(Date.parse(resetsAt) > now)) return []
+    const label = str(l.label)
+    return [{ kind: l.kind, percent: l.percent, ...(resetsAt && { resetsAt }), ...(label && { label }) }]
+  })
+}
+
+/** The shared state as stored, whatever is there; an answer too old to show is left out. */
+export function readShared(v: unknown, now: number): Shared {
+  if (!isObject(v)) return { triedAt: 0 }
+  const a = isObject(v.account) ? v.account : undefined
+  const at = time(a?.at)
+  const isFresh = at !== undefined && at <= now && now - at <= ACCOUNT_KEEP_MS
+  return {
+    triedAt: time(v.triedAt) ?? 0,
+    waitUntil: time(v.waitUntil),
+    account: a && isFresh ? { at, models: readLimits(a.models, now), windows: readLimits(a.windows, now) } : undefined,
+  }
+}
+
+/** Whether to ask again, `every` ms at the soonest. A time to come, from a clock set back, does not count. */
+export const mayAsk = (x: Shared, every: number, now: number): boolean =>
+  (x.triedAt > now || now - x.triedAt >= every) &&
+  (x.waitUntil === undefined || now >= x.waitUntil || x.waitUntil - now > ACCOUNT_KEEP_MS)
+
+/** Until when to leave the endpoint alone after a refusal (429): as long as it says, within reason. */
+export function waitAfter(res: { status: number; headers: Record<string, string> }, now: number): number | undefined {
+  if (res.status !== 429) return undefined
+  const said = Number(res.headers['retry-after']) * 1000
+  return now + Math.min(ACCOUNT_KEEP_MS, Math.max(WAIT_MS, Number.isFinite(said) ? said : 0))
+}

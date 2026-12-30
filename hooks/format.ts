@@ -204,7 +204,8 @@ export const barText = (percent: number, width: number, style: BarStyle, even?: 
 
 export function showsCost(s: Snapshot, c: Config): boolean {
   if (s.usd === undefined || c.showCost === 'never') return false
-  return c.showCost === 'always' || s.limits.length === 0
+  // Nothing spent, or the limits not read yet: a figure would only flash by.
+  return c.showCost === 'always' || (s.limits.length === 0 && s.usd > 0)
 }
 
 /** One gauge as drawn: label, optional bar, percent, level, trailing note. */
@@ -555,14 +556,19 @@ export function layout(
   }
 
   if (view === 'full') {
-    if (s.ctx !== undefined) {
-      out.context = { name: t.context, short: t.context, percent: s.ctx, level: level(s.ctx, c.contextWarn, 95) }
+    // Before the first response only an estimate says what the context holds.
+    const isEstimate = s.ctxTokens === undefined && s.ctx === undefined && act?.estimate !== undefined
+    const held = isEstimate ? act.estimate : s.ctxTokens
+    const ctx = isEstimate && s.ctxWindow > 0 ? Math.min(100, Math.round(((held ?? 0) / s.ctxWindow) * 100)) : s.ctx
+    if (ctx !== undefined) {
+      out.context = { name: t.context, short: t.context, percent: ctx, level: level(ctx, c.contextWarn, 95) }
     }
     const info = out.contextInfo
-    if (s.ctxTokens !== undefined) {
-      info.push({ segs: [{ text: t.ctxUsed(tokens(s.ctxTokens), tokens(s.ctxWindow)), dim: true }], rank: 1 })
+    if (held !== undefined) {
+      const text = t.ctxUsed(`${isEstimate ? '~' : ''}${tokens(held)}`, tokens(s.ctxWindow))
+      info.push({ segs: [{ text, dim: true }], rank: 1 })
       if (act?.compactAt !== undefined) {
-        const left = act.compactAt - s.ctxTokens
+        const left = act.compactAt - held
         info.push({
           segs: [left > 0 ? { text: t.ctxCompact(tokens(left)), dim: true } : { text: t.ctxCompact('0'), color: 'warning' }],
           rank: left > 0 ? 3 : 0,
@@ -581,7 +587,9 @@ export function layout(
 
     const other = out.other
     if (c.showSession) {
-      other.push({ segs: [{ text: `${t.session} ${span(Math.max(0, s.at - s.startedAt), c.lang)}`, dim: true }], rank: 3 })
+      // Seconds would stand still between two refreshes.
+      const age = s.at - s.startedAt
+      other.push({ segs: [{ text: `${t.session} ${age < 60_000 ? t.justStarted : span(age, c.lang)}`, dim: true }], rank: 3 })
       if (act && act.turns > 0) other.push({ segs: [{ text: t.turns(act.turns), dim: true }], rank: 5 })
       if (act && act.agents > 0) other.push({ segs: [{ text: t.agents(act.agents), color: 'warning' }], rank: 1 })
       const hit = act ? hitRate(act.input) : undefined

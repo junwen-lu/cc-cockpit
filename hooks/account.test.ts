@@ -1,6 +1,7 @@
-import { expect, test } from 'claude-code/testing'
+import type { On } from 'claude-code'
+import { expect, test, type Engine } from 'claude-code/testing'
 
-import { credentialsDir, parseAccount, tokenFrom, usesOwnBilling } from './account'
+import { credentialsDir, parseAccount, tokenFrom, usesOwnBilling, mayAsk, readShared, waitAfter } from './account'
 import { DEFAULTS, crossings, gauges, snapshot } from './format'
 
 const NOW = Date.parse('2026-12-30T10:00:00Z')
@@ -90,3 +91,101 @@ test('the credentials folder: the custom one, else the home\'s', async () => {
   expect(credentialsDir(undefined, 'C:\\Users\\me')).toBe('C:\\Users\\me/.claude')
   expect(credentialsDir(undefined, undefined)).toBeUndefined()
 })
+
+test('what sessions share: read with care, asked for in turn', async () => {
+  const at = NOW - 60_000
+  const fable = { kind: 'model:fable', label: 'Fable', percent: 89.5, resetsAt: '2026-12-31T04:00:00Z' }
+  const gone = { kind: 'seven_day', percent: 75, resetsAt: '2026-12-30T01:00:00Z' }
+  const stored = { triedAt: at, account: { at, models: [fable, { kind: 1 }], windows: [gone] } }
+  // A window that has reset since is left out, and an answer of over an hour.
+  expect(readShared(stored, NOW).account).toEqual({ at, models: [fable], windows: [] })
+  expect(readShared(stored, NOW + 2 * 3_600_000).account).toBeUndefined()
+  expect([undefined, null, 3, 'x'].map(v => readShared(v, NOW))).toEqual(Array(4).fill({ triedAt: 0 }))
+
+  expect(mayAsk({ triedAt: at }, 60_000, NOW)).toBe(true)
+  expect(mayAsk({ triedAt: at }, 300_000, NOW)).toBe(false)
+  expect(mayAsk({ triedAt: 0, waitUntil: NOW + 1 }, 60_000, NOW)).toBe(false)
+  // A clock set back does not stop it for good.
+  expect(mayAsk({ triedAt: NOW + 9e9, waitUntil: NOW + 9e9 }, 60_000, NOW)).toBe(true)
+
+  expect(waitAfter({ status: 500, headers: {} }, NOW)).toBeUndefined()
+  expect(waitAfter({ status: 429, headers: {} }, NOW)).toBe(NOW + 300_000)
+  expect(waitAfter({ status: 429, headers: { 'retry-after': '900' } }, NOW)).toBe(NOW + 900_000)
+  expect(waitAfter({ status: 429, headers: { 'retry-after': '999999' } }, NOW)).toBe(NOW + 3_600_000)
+})
+
+/** A session before its first response, whose limits request answers `answer`. */
+function opening(on: On, kept: Map<string, unknown>, answer: () => { status: number; text: string }) {
+  let asked = 0
+  let version = 1
+  on('clock.now', () => ({ value: NOW }))
+  on('clock.after', () => ({ value: undefined }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  on('session.machine', () => ({ value: { sysname: 'Linux' } }) as never)
+  on('env.get', (_, e) => ({ value: e.name === 'HOME' ? '/home/me' : undefined }) as never)
+  on('fs.read', () => ({ value: '{"claudeAiOauth":{"accessToken":"abc"}}' }) as never)
+  on('settings.read', () => ({ value: {} }))
+  on('store.get', (_, e) => ({ value: kept.get(e.key), version }))
+  on('store.set', (_, e) => {
+    if (e.ifVersion !== undefined && e.ifVersion !== version) return { value: { isSet: false, version } }
+    kept.set(e.key, JSON.parse(JSON.stringify(e.value)))
+    return { value: { isSet: true, version: ++version } }
+  })
+  on('http.fetch', () => {
+    asked++
+    const { status, text } = answer()
+    return { value: { status, ok: status === 200, headers: {}, text } }
+  })
+  const breakdown = { totalTokens: 37_000, rawMaxTokens: 400_000, autoCompactThreshold: 367_000, isAutoCompactEnabled: true, modelLabel: 'Opus 5.6', categories: [] }
+  on('session.usage', () => ({ value: { context: { window: 400_000, breakdown }, rateLimits: [], cost: { usd: 0 }, startedAt: NOW } }) as never)
+  return () => asked
+}
+
+const measure = { context: { window: 400_000 }, rateLimits: [{ kind: 'five_hour' as const, percentUsed: 1, resetsAt: '2026-12-30T12:20:00Z' }], cost: { usd: 0 }, changed: ['rateLimits' as const] }
+
+async function screen($: Engine): Promise<string> {
+  const ui = await $.ui.mount({ plugin: 'usage-gauge', surface: 'terminal', component: 'PromptHint', props: { isDraft: false, isWorking: false, hint: '' } } as never)
+  const drawn = JSON.stringify(await ui.find({ type: 'Box' }))
+  await ui.unmount()
+  return drawn
+}
+
+test('refused by the endpoint, a session shows what another one was told, and says to wait', async ($, on) => {
+  const account = { at: NOW - 600_000, models: [{ kind: 'model:fable', label: 'Fable', percent: 89.5, resetsAt: '2026-12-31T04:00:00Z' }], windows: [] }
+  const kept = new Map<string, unknown>([['account', { triedAt: NOW - 600_000, account }]])
+  const asked = opening(on, kept, () => ({ status: 429, text: '' }))
+  await $.session.measure(measure)
+  let drawn = ''
+  await until(async () => {
+    drawn = await screen($)
+    return (kept.get('account') as { waitUntil?: number }).waitUntil !== undefined
+  })
+  expect(asked()).toBe(1)
+  expect(kept.get('account')).toEqual({ triedAt: NOW, waitUntil: NOW + 300_000, account })
+  expect(drawn).toContain('Fable')
+})
+
+test('an answer another session just got is used without asking', async ($, on) => {
+  const account = { at: NOW - 10_000, models: [{ kind: 'model:fable', label: 'Fable', percent: 89.5, resetsAt: '2026-12-31T04:00:00Z' }], windows: [] }
+  const asked = opening(on, new Map([['account', { triedAt: NOW - 10_000, account }]]), () => ({ status: 200, text: BODY }))
+  await $.session.measure(measure)
+  let drawn = ''
+  await until(async () => (drawn = await screen($)).includes('Fable'))
+  expect(drawn).toContain('Fable')
+  expect(asked()).toBe(0)
+})
+
+test('the first screen: the context as estimated, and the session just started', async ($, on) => {
+  opening(on, new Map(), () => ({ status: 200, text: BODY }))
+  await $.session.measure(measure)
+  let drawn = ''
+  await until(async () => (drawn = await screen($)).includes('~37k'))
+  expect(drawn).toContain('~37k / 400k used')
+  expect(drawn).toContain('just started')
+  expect(drawn).not.toContain('$0.00')
+})
+
+/** Waits for work a hook started and did not wait for. */
+async function until(isDone: () => Promise<boolean>): Promise<void> {
+  for (let i = 0; i < 50 && !(await isDone()); i++);
+}

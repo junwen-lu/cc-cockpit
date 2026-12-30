@@ -35,6 +35,8 @@ export type Activity = {
   ultracode?: boolean
   /** Input tokens summed over every response, subagents' included. */
   input: { fresh: number; cacheRead: number; cacheWrite: number }
+  /** Tokens in the context before its first response, estimated. */
+  estimate?: number
   /** Token count where auto-compaction runs; absent when it is off. */
   compactAt?: number
   /**

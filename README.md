@@ -150,10 +150,10 @@ Per-model weekly limits such as Fable are not exposed to mods, so the gauge read
 the same endpoint Claude Code's `/usage` uses (`api.anthropic.com/api/oauth/usage`). To do
 that it reads your Claude Code login token on your machine (the macOS keychain item
 `Claude Code-credentials`, or `~/.claude/.credentials.json`) and sends it only to
-`api.anthropic.com`: when a turn ends (at most every 20 seconds), at most once a minute during
-one, and every 5 minutes otherwise. The
-endpoint is undocumented and may change; if it fails, the per-model gauges simply stay
-hidden. Turn it off with the `modelLimits` setting.
+`api.anthropic.com`: at most once a minute while you work and every 5 minutes otherwise, by all open
+sessions together, which share the answer. The endpoint is undocumented and may change; if it fails or
+refuses, the last answer stays for up to an hour, then the per-model gauges are hidden. Turn it off with
+the `modelLimits` setting.
 
 It is not asked when the session is billed elsewhere: Bedrock, Vertex or Foundry, an API key, a
 key helper or a gateway. The gauge then shows what Claude Code reports: context, cache, cost,

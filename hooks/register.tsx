@@ -1,8 +1,18 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionUsage, Timer } from 'claude-code'
 
-import type { Ended, Snapshot, Speed, Turn, Used, View } from '../types'
-import { credentialsDir, parseAccount, tokenFrom, USAGE_URL, usesOwnBilling } from './account'
+import type { Account, Ended, Snapshot, Speed, Turn, Used, View } from '../types'
+import {
+  ACCOUNT_KEEP_MS,
+  credentialsDir,
+  mayAsk,
+  parseAccount,
+  readShared,
+  tokenFrom,
+  USAGE_URL,
+  usesOwnBilling,
+  waitAfter,
+} from './account'
 import { addRequest, lostTokens, NO_SPEND, sizeOf, spendSince, whyOf, type Spend } from './why'
 import { addBags, addToDay, dayIn, dayOf, HISTORY_DAYS, historyText, isEmpty, keyOf, readDay, readHistoryArg, type Bag, type Day } from './history'
 import { isLang, LANGS, nextLang, pickLang, STRINGS, type Lang } from './i18n'
@@ -67,8 +77,13 @@ const REPLIES_KEEP = 500
 const copiedLine = atom({ plugin: 'usage-gauge', key: 'copied' } as const, null as string | null)
 
 // The usage endpoint is polled at most this often after a turn, and between turns this often.
-const ACCOUNT_MIN_MS = 20_000
+const ACCOUNT_MIN_MS = 60_000
 const ACCOUNT_POLL_MS = 5 * 60_000
+// How often a session looks for an answer another one got.
+const ACCOUNT_LOOK_MS = 5_000
+const ACCOUNT_KEY = 'account'
+// After /clear or a resume, how long until the new session is there to read.
+const REOPEN_MS = 200
 const LIVE_AGENT = new Set(['pending', 'running', 'waiting'])
 
 let cfg: Config = DEFAULTS
@@ -78,6 +93,8 @@ const warned = new Set<string>()
 let cacheTimer: Timer | undefined
 let cacheWarnedFor: number | undefined
 let accountAt = 0
+// Whether the warnings due at the start are noted, so a later one is news.
+let isSeeded = false
 // Reset reminders armed, by limit kind and reset time.
 const armedResets = new Set<string>()
 // The figures when the turn began, for the last turn's deltas.
@@ -134,6 +151,7 @@ async function refresh($: EngineInterface, mode: Mode): Promise<void> {
   // A model switched by a path no hook hears (a shortcut, a picker) shows here.
   if ((await $.session.model().catch(() => modelId)) !== modelId) return syncModel($)
   await take($, await $.session.usage(), mode)
+  await estimateContext($)
 }
 
 // How many requests of the latest turn wrote text. One that goes on with a turn whose
@@ -180,6 +198,8 @@ const LEVELS = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
 const level = (v: unknown): string | undefined => (typeof v === 'string' && LEVELS.has(v) ? v : undefined)
 // The main loop's model id, as last read.
 let modelId: string | undefined
+// The effort its last request ran at: /clear keeps it, and no setting has one chosen for this session only.
+let ranAt: { model: string | undefined; effort: string | undefined } | undefined
 
 /**
  * The effort the session will run at, before a request says: the
@@ -210,7 +230,9 @@ async function syncModel($: EngineInterface): Promise<void> {
   const ultracode = await ultracodeOn($)
   await update($, activity, a => ({
     ...a,
-    model: b?.modelLabel ?? a.model,
+    // No label for a model the engine has no name for.
+    model: b?.modelLabel ?? b?.model ?? a.model,
+    estimate: b?.totalTokens ?? a.estimate,
     window: b?.rawMaxTokens ?? a.window,
     compactAt: b ? (b.isAutoCompactEnabled ? b.autoCompactThreshold : undefined) : a.compactAt,
     effort,
@@ -271,10 +293,11 @@ async function readToken($: EngineInterface): Promise<string | undefined> {
 
 // Per-model weekly limits (such as Fable) come only from the account's usage
 // endpoint; a subscription without them simply has no such rows.
-async function fetchAccount($: EngineInterface, isForced: boolean): Promise<void> {
+// Asked for at most once in `every` ms by all sessions together; the others take its answer.
+async function fetchAccount($: EngineInterface, every = ACCOUNT_MIN_MS): Promise<void> {
   if (!cfg.modelLimits) return
   const now = await $.clock.now()
-  if (now - accountAt < (isForced ? ACCOUNT_MIN_MS : 60_000)) return
+  if (now - accountAt < ACCOUNT_LOOK_MS) return
   accountAt = now
   // Billed elsewhere, a stored login's limits are not this session's.
   const billing = {
@@ -291,24 +314,54 @@ async function fetchAccount($: EngineInterface, isForced: boolean): Promise<void
     ],
   }
   if (usesOwnBilling(billing, ((await read($, snap))?.limits.length ?? 0) > 0)) return
-  const token = await readToken($)
-  if (!token) return
-  const res = await $.http.fetch(USAGE_URL, {
-    headers: { Authorization: `Bearer ${token}`, 'anthropic-beta': 'oauth-2025-04-20' },
-  })
-  if (!res.ok) return
-  const a = parseAccount(res.text, now)
-  if (!a) return
-  await update($, account, () => a)
-  const s = await read($, snap)
-  if (s) await watchLimits($, s)
-  if (s) {
-    for (const { key, text } of crossings(s, cfg, a)) {
-      if (warned.has(key) || !key.startsWith('model:')) continue
-      warned.add(key)
-      if (cfg.toasts) $.ui.toast(text)
+  const { value, version } = await $.store.get(ACCOUNT_KEY, { isVersioned: true })
+  const shared = readShared(value, now)
+  let a = shared.account
+  // Shown while the request is under way, and when it fails.
+  if (a) await showAccount($, a)
+  if (mayAsk(shared, every, now)) {
+    // The one session whose write goes through asks.
+    const claim = await $.store.set(ACCOUNT_KEY, { ...shared, triedAt: now }, { ifVersion: version })
+    const token = claim.isSet ? await readToken($) : undefined
+    if (token) {
+      const res = await $.http.fetch(USAGE_URL, {
+        headers: { Authorization: `Bearer ${token}`, 'anthropic-beta': 'oauth-2025-04-20' },
+      })
+      const got = res.ok ? parseAccount(res.text, now) : null
+      if (got) a = got
+      await $.store.set(ACCOUNT_KEY, { triedAt: now, waitUntil: waitAfter(res, now), account: a })
+      if (got) await showAccount($, got)
     }
   }
+  if (!a) await update($, account, x => (x && now - x.at > ACCOUNT_KEEP_MS ? null : x))
+}
+
+async function showAccount($: EngineInterface, a: Account): Promise<void> {
+  if ((await read($, account))?.at === a.at) return
+  await update($, account, () => a)
+  const s = await read($, snap)
+  if (!s) return
+  await watchLimits($, s)
+  for (const { key, text } of crossings(s, cfg, a)) {
+    if (warned.has(key) || !key.startsWith('model:')) continue
+    warned.add(key)
+    if (cfg.toasts && isSeeded) $.ui.toast(text)
+  }
+}
+
+/** Another login: the limits kept are the last one's. */
+async function forgetAccount($: EngineInterface): Promise<void> {
+  await $.store.delete(ACCOUNT_KEY)
+  await update($, account, () => null)
+  accountAt = 0
+  await fetchAccount($)
+}
+
+/** Before the first response, what the context holds already, as /context estimates it. */
+async function estimateContext($: EngineInterface): Promise<void> {
+  if ((await read($, snap))?.ctxTokens !== undefined || (await read($, activity)).estimate !== undefined) return
+  const total = (await $.session.usage({ breakdown: 'summary' })).context.breakdown?.totalTokens
+  if (total) await update($, activity, a => ({ ...a, estimate: total }))
 }
 
 function limitPercents(s: Snapshot | null, a: Parameters<typeof allLimits>[1]): Map<string, number> {
@@ -499,6 +552,48 @@ async function figuresSince($: EngineInterface, start: Start, u?: Usage): Promis
   }
 }
 
+/**
+ * The first figures of a session: at the start, and again after /clear or a resume, which
+ * go on in this process with all the state empty.
+ */
+async function openSession($: EngineInterface): Promise<void> {
+  await update($, langNow, () => cfg.lang)
+  // The view chosen in an earlier session.
+  const kept = await $.store.get(VIEW_KEY)
+  if (kept === 'full' || kept === 'limits' || kept === 'off') await update($, view, () => kept)
+  // The window /context measures against (a compaction window may be smaller
+  // than the model's), so the percent agrees with /context from the start.
+  const first = await $.session.usage({ breakdown: 'summary' })
+  seenUsd = first.cost?.usd
+  const b = first.context.breakdown
+  if (b) {
+    await update($, activity, a => ({
+      ...a,
+      window: b.rawMaxTokens,
+      compactAt: b.isAutoCompactEnabled ? b.autoCompactThreshold : undefined,
+      model: a.model ?? b.modelLabel ?? b.model,
+      estimate: b.totalTokens,
+    }))
+  }
+  // The effort before the first request says it.
+  modelId = await $.session.model().catch(() => undefined)
+  const effort = (await savedEffort($, modelId)) ?? (ranAt?.model === modelId ? ranAt?.effort : undefined)
+  const ultracode = await ultracodeOn($)
+  await update($, activity, a => ({ ...a, effort: a.effort ?? effort, ultracode }))
+  await take($, first, 'seed')
+  // Seed per-model warnings too, so a reload does not repeat them.
+  accountAt = 0
+  await fetchAccount($).catch(() => undefined)
+  const s = await read($, snap)
+  if (s) for (const c of crossings(s, cfg, await read($, account))) warned.add(c.key)
+  isSeeded = true
+}
+
+/** Opens the session unless it is: its state is empty until then. */
+async function reopen($: EngineInterface): Promise<void> {
+  if (!(await read($, snap))) await openSession($)
+}
+
 export const register: Register = (on, options) => {
   cfg = readConfig(options)
 
@@ -512,7 +607,6 @@ export const register: Register = (on, options) => {
     // A language chosen with /gauge-lang, in this session or an earlier one.
     const chosen = await $.store.get(LANG_KEY)
     cfg = { ...cfg, lang: isLang(chosen) ? chosen : autoLang }
-    await update($, langNow, () => cfg.lang)
     // The gauges draw under the prompt; clear any status line an older
     // version of this mod left behind.
     $.ui.status(undefined)
@@ -537,40 +631,17 @@ export const register: Register = (on, options) => {
       description: 'Show what recent days cost, by day, project and model (7 days; give a number for more, or clear)',
       argumentHint: '[days|clear]',
     })
-    // The view chosen in an earlier session.
-    const kept = await $.store.get(VIEW_KEY)
-    if (kept === 'full' || kept === 'limits' || kept === 'off') await update($, view, () => kept)
-    // The window /context measures against (a compaction window may be smaller
-    // than the model's), so the percent agrees with /context from the start.
-    const first = await $.session.usage({ breakdown: 'summary' })
-    seenUsd = first.cost?.usd
-    const b = first.context.breakdown
-    if (b) {
-      await update($, activity, a => ({
-        ...a,
-        window: b.rawMaxTokens,
-        compactAt: b.isAutoCompactEnabled ? b.autoCompactThreshold : undefined,
-        model: a.model ?? b.modelLabel,
-      }))
-    }
-    // The effort before the first request says it.
-    modelId = await $.session.model().catch(() => undefined)
-    const effort = await savedEffort($, modelId)
-    const ultracode = await ultracodeOn($)
-    await update($, activity, a => ({ ...a, effort: a.effort ?? effort, ultracode }))
-    await take($, first, 'seed')
-    // Seed per-model warnings too, so a reload does not repeat them.
-    await fetchAccount($, true).catch(() => undefined)
-    const s = await read($, snap)
-    if (s) for (const c of crossings(s, cfg, await read($, account))) warned.add(c.key)
+    await openSession($)
     // Keep countdowns and the agent count fresh between turns.
     $.clock.every(cfg.refreshSeconds * 1000, () => {
-      void refresh($, 'quiet').catch(() => undefined)
+      void reopen($)
+        .then(() => refresh($, 'quiet'))
+        .catch(() => undefined)
       void countAgents($).catch(() => undefined)
+      void fetchAccount($, ACCOUNT_POLL_MS).catch(() => undefined)
       // A long turn, or subagents working on after one.
       void keepHistory($).catch(() => undefined)
     })
-    $.clock.every(ACCOUNT_POLL_MS, () => void fetchAccount($, true).catch(() => undefined))
     return result
   })
 
@@ -605,6 +676,7 @@ export const register: Register = (on, options) => {
   on('turn.step', async function* ($, e, next) {
     if (e.agentId === undefined) {
       const effort = e.effort === undefined ? undefined : String(e.effort)
+      ranAt = { model: modelId, effort }
       // Ultracode is a setting, not an effort level: requests do not carry it.
       const ultracode = await ultracodeOn($)
       await update($, activity, a =>
@@ -653,6 +725,17 @@ export const register: Register = (on, options) => {
     return result
   })
 
+  on('command.run', { command: 'login' }, async ($, e, next) => {
+    const result = await next(e)
+    await forgetAccount($).catch(() => undefined)
+    return result
+  }).catch(($, e, next) => next(e))
+  on('command.run', { command: 'logout' }, async ($, e, next) => {
+    const result = await next(e)
+    await forgetAccount($).catch(() => undefined)
+    return result
+  }).catch(($, e, next) => next(e))
+
   // /model and /config: show the new model at once, not at the next request.
   on('command.run', { command: 'model' }, async ($, e, next) => {
     const result = await next(e)
@@ -667,6 +750,7 @@ export const register: Register = (on, options) => {
   // /effort: a level named (unless the environment pins one), else what the picker saved.
   on('command.run', { command: 'effort' }, async ($, e, next) => {
     const result = await next(e)
+    ranAt = undefined
     const named = level(e.args.trim().toLowerCase())
     const pinned = level(await $.env.get('CLAUDE_CODE_EFFORT_LEVEL').catch(() => undefined))
     const effort = pinned ?? named ?? (await savedEffort($, modelId))
@@ -709,7 +793,7 @@ export const register: Register = (on, options) => {
       window: b?.rawMaxTokens ?? a.window,
     }))
     await countAgents($).catch(() => undefined)
-    await fetchAccount($, true).catch(() => undefined)
+    await fetchAccount($).catch(() => undefined)
     const s = await take($, u, 'quiet')
     const act = await read($, activity)
     const after = limitPercents(s, await read($, account))
@@ -741,7 +825,10 @@ export const register: Register = (on, options) => {
     // After /clear or a resume the process goes on with another session's cost.
     seenUsd = undefined
     isCounting = false
-    return next(e)
+    const result = await next(e)
+    // Once the next session has taken this one's place; no session.start fires for it.
+    if (e.reason === 'clear' || e.reason === 'resume') $.clock.after(REOPEN_MS, () => void openSession($).catch(() => undefined))
+    return result
   }).catch(($, e, next) => next(e))
 
   // Count the main conversation's compactions: by the boundary row a compaction
@@ -760,13 +847,14 @@ export const register: Register = (on, options) => {
 
   on('session.measure', async ($, e, next) => {
     await take($, e, 'warn')
-    void fetchAccount($, false).catch(() => undefined)
+    void estimateContext($).catch(() => undefined)
+    void fetchAccount($).catch(() => undefined)
     return next(e)
   })
 
   on('command.run', { command: 'gauge' }, async $ => {
     const u = await $.session.usage({ breakdown: 'summary' })
-    await fetchAccount($, true).catch(() => undefined)
+    await fetchAccount($).catch(() => undefined)
     const s = await take($, u, 'quiet')
     const a = await read($, account)
     const act = await read($, activity)

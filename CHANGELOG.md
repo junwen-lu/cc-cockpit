@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.14.1 — 2026-12-30
+
+- A new session shows the context line at once: `~40k / 400k used`, an estimate until the first response,
+  and the model.
+- After `/clear` or a resume the gauge comes back at once, in the language and view you chose. It was gone
+  until the next turn, then in English with everything shown.
+- With several sessions open, per-model limits such as Fable no longer go missing: each session asked for them
+  and the endpoint refused (429). They now share one answer, and keep the last one when a request fails.
+- The session's first minute reads `just started`, not a number of seconds that stood still.
+- `/model` shows a model Claude Code has no label for (such as Opus 5.6) at once, too.
+
 ## 0.14.0 — 2026-12-30
 
 - `/gauge-history` shows what the last 7 days cost, by day, project and model, each with its
