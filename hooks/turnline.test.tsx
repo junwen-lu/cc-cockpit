@@ -170,11 +170,15 @@ test('a switch of model or effort shows at once, before any request', async ($, 
   await run('effort', 'low')
   expect(await drawn()).toContain('Opus 5.5 (Low)')
 
-  // /model: the new model's label and the effort saved for it (here the default).
+  // /model: nothing saved for the new model, so no effort is guessed (the
+  // top-level effortLevel is not what it runs at).
   id = 'claude-sonnet-5-5'
   label = 'Sonnet 5.5'
   await run('model', 'sonnet')
-  expect(await drawn()).toContain('Sonnet 5.5 (High)')
+  const switched = await drawn()
+  expect(switched).toContain('Sonnet 5.5')
+  expect(switched).not.toContain('(High)')
+  expect(switched).not.toContain('(Low)')
 
   // The picker: what it saved for the model.
   settings.modelSettings = { 'claude-sonnet-5-5': { effortLevel: 'medium' } }

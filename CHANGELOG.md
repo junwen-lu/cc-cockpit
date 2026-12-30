@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.6 — 2026-12-30
+
+- After switching to a model with no saved effort, show none until the next request says it.
+  0.12.5 showed the top-level `effortLevel`, which is not what such a model runs at.
+- A model Claude Code gives no label for reads like the others, in colour: `Opus 5.6`, not
+  `claude-opus-5-6`.
+
 ## 0.12.5 — 2026-12-30
 
 - The model and effort follow `/model`, `/config` and `/effort` at once instead of at the next

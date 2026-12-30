@@ -289,6 +289,13 @@ export type Seg = {
   dim?: true
 }
 
+/** A model id Claude Code has no label for, as it labels the others: "claude-opus-5-6" is "Opus 5.6". */
+export function modelName(model: string): string {
+  const m = /^claude-(opus|fable|sonnet|haiku)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(?:\[1m\])?$/.exec(model)
+  if (!m?.[1]) return model
+  return `${m[1][0]?.toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}`
+}
+
 /** Each model family in a colour of its own. */
 const MODEL_COLOR: Record<string, Seg['color']> = { opus: 'claude', fable: 'merged', sonnet: 'suggestion', haiku: 'ide' }
 
@@ -298,7 +305,8 @@ const EFFORT_NAME: Record<string, string> = { low: 'Low', medium: 'Medium', high
  * The model, in its family's colour, and the effort it runs at, or UltraCode when
  * that is on: yellow at xhigh, max and UltraCode, which cost the most.
  */
-export function modelSegs(model: string, effort: string | undefined, ultracode = false): Seg[] {
+export function modelSegs(id: string, effort: string | undefined, ultracode = false): Seg[] {
+  const model = modelName(id)
   const color = MODEL_COLOR[model.split(/[\s-]/)[0]?.toLowerCase() ?? '']
   const segs: Seg[] = [color ? { text: model, color } : { text: model, dim: true }]
   if (ultracode) segs.push({ text: ' (UltraCode)', color: 'warning' })
@@ -600,7 +608,7 @@ export function details(
   const limits = allLimits(s, a)
   const lines: string[] = [D.title, '']
   const row = (name: string, text: string) => lines.push(`- **${name}**${c.lang === 'zh' ? '：' : ': '}${text}`)
-  if (act?.model) row(D.model, act.model)
+  if (act?.model) row(D.model, modelName(act.model))
   if (s.ctx !== undefined) {
     row(D.context, `${s.ctx}%${s.ctxTokens !== undefined ? `${c.lang === 'zh' ? '，' : ', '}${D.tokensOf(tokens(s.ctxTokens), tokens(s.ctxWindow))}` : ''}`)
     for (const cat of categories.filter(x => x.tokens > 0)) lines.push(`  - ${cat.name}: ${tokens(cat.tokens)}`)

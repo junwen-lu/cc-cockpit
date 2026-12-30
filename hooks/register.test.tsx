@@ -104,6 +104,10 @@ test('layout: context, limits and the rest, a line each, in Chinese and English'
   expect(modelSegs('Opus 5.5', 'high')).toEqual([{ text: 'Opus 5.5', color: 'claude' }, { text: ' (High)', dim: true }])
   expect(modelSegs('Fable 5.2', 'xhigh')).toEqual([{ text: 'Fable 5.2', color: 'merged' }, { text: ' (XHigh)', color: 'warning' }])
   expect(modelSegs('Opus 5.5', 'xhigh', true)).toEqual([{ text: 'Opus 5.5', color: 'claude' }, { text: ' (UltraCode)', color: 'warning' }])
+  // An id without a label reads, and is coloured, like the others.
+  expect(modelSegs('claude-opus-5-6', 'medium')).toEqual([{ text: 'Opus 5.6', color: 'claude' }, { text: ' (Medium)', dim: true }])
+  expect(modelSegs('claude-sonnet-5[1m]', undefined)).toEqual([{ text: 'Sonnet 5', color: 'suggestion' }])
+  expect(modelSegs('claude-haiku-4-5-20251001', undefined)).toEqual([{ text: 'Haiku 4.5', color: 'ide' }])
   expect(modelSegs('claude-custom', undefined)).toEqual([{ text: 'claude-custom', dim: true }])
   expect(tokens(1_250_000)).toBe('1.3M')
 })

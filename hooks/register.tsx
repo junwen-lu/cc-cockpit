@@ -134,9 +134,11 @@ let modelId: string | undefined
 
 /**
  * The effort the session will run at, before a request says: the
- * CLAUDE_CODE_EFFORT_LEVEL pin, else the level /effort saved for the model, else
- * the default. A level chosen for this session only is not saved anywhere: the
- * next request's (turn.step) puts that right.
+ * CLAUDE_CODE_EFFORT_LEVEL pin, else the level /effort saved for the model.
+ * Undefined when neither says: the model's own default is not readable, and the
+ * top-level `effortLevel` is not it (Opus 5.6 runs at medium with that at high).
+ * The next request (turn.step) tells, as it does for a level chosen for this
+ * session only.
  */
 async function savedEffort($: EngineInterface, id: string | undefined): Promise<string | undefined> {
   const pinned = level(await $.env.get('CLAUDE_CODE_EFFORT_LEVEL').catch(() => undefined))
@@ -144,7 +146,7 @@ async function savedEffort($: EngineInterface, id: string | undefined): Promise<
   const per = (await $.settings.read({ key: 'modelSettings' }).catch(() => undefined)) as
     | Record<string, { effortLevel?: unknown } | undefined>
     | undefined
-  return level(id ? per?.[id]?.effortLevel : undefined) ?? level(await $.settings.read({ key: 'effortLevel' }).catch(() => undefined))
+  return level(id ? per?.[id]?.effortLevel : undefined)
 }
 
 const ultracodeOn = async ($: EngineInterface): Promise<boolean> =>

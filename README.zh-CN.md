@@ -20,7 +20,7 @@
   - 距离自动压缩还差多少。
   - 上一轮对话增加了多少。
   - 本会话已压缩几次。达到 3 次会变黄，提醒你早期内容可能已丢失。
-  - 当前模型（按系列上色）和 effort，例如 `Opus 5.5 (High)`，XHigh 和 Max 为黄色。用 `/model`、`/effort` 切换后立刻更新；只用于本会话的 effort 要等下一次请求。用 `--settings` 打开 `ultracode` 时显示 `(UltraCode)`；在 `/effort` 选择器里打开的，插件读不到。
+  - 当前模型（按系列上色）和 effort，例如 `Opus 5.5 (High)`，XHigh 和 Max 为黄色。用 `/model`、`/effort` 切换后立刻更新；只用于本会话的 effort，或没保存过 effort 的模型，要等下一次请求才显示。用 `--settings` 打开 `ultracode` 时显示 `(UltraCode)`；在 `/effort` 选择器里打开的，插件读不到。
 - **额度行**：
   - 订阅的 5 小时额度和本周额度。
   - 按模型计的每周额度，例如 **Fable**（订阅里有才显示）。
