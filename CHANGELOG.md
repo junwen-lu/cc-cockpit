@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.7 — 2026-12-30
+
+- The last line ends with the output speed, such as `104 tok/s`: the latest turn's output tokens
+  over its requests' time, the wait for the first token included, tools and subagents not. It
+  updates after each request; under 100 tokens the previous figure stays.
+
 ## 0.12.6 — 2026-12-30
 
 - After switching to a model with no saved effort, show none until the next request says it.

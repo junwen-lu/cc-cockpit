@@ -34,7 +34,9 @@ In Chinese (by default it follows Claude Code's own language; switch any time wi
   attention (yellow at 80%, red at 95%), or when at its pace it will **run out before it resets**:
   the pace of the last two hours when there is one, else the window's average so far.
 - **Last line** (dim): session age, turns, running background tasks, prompt-cache hit rate and how long
-  the cache stays warm (yellow in its last five minutes; "cache expired" once it has), the estimated cost when billed per token, and how long the last turn took.
+  the cache stays warm (yellow in its last five minutes; "cache expired" once it has), the estimated cost when billed per token, how long the last turn took, and its
+  output speed (`104 tok/s`: output tokens over the requests' time, the wait for the first token
+  included, tools not; kept from the turn before while an answer is under 100 tokens).
 
 Everything is grey except the bars, and a figure only turns colour when it needs attention.
 `/gauge` has the rest: context by category, auto-compaction distance, the model, tool calls,

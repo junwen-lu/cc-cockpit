@@ -517,6 +517,7 @@ export function layout(
       if (showsCost(s, c)) other.push({ segs: [{ text: costText(s), dim: true }], rank: 2 })
     }
     if (c.showLastTurn && turn) other.push({ segs: [{ text: `${t.lastTurn} ${spent(turn.durationMs, c.lang)}`, dim: true }], rank: 6 })
+    if (c.showLastTurn && act?.tps) other.push({ segs: [{ text: `${act.tps} tok/s`, dim: true }], rank: 5 })
   }
   // The prompt's footer is indented, and a line that fills the row may wrap:
   // keep four cells back from the terminal's width.

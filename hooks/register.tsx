@@ -127,6 +127,24 @@ async function refresh($: EngineInterface, mode: Mode): Promise<void> {
   await take($, await $.session.usage(), mode)
 }
 
+// Output tokens and request time of the turn under way, for its speed.
+let speed: { turnId: string; tokens: number; ms: number } | undefined
+// Under this many tokens the wait for the first one is most of the time.
+const SPEED_MIN_TOKENS = 100
+
+/**
+ * Tokens a second over the turn's requests so far; undefined while too few to
+ * say. Timed over the whole request, not from the first chunk: a response can
+ * arrive buffered, all its chunks in the last few milliseconds.
+ */
+function addSpeed(turnId: string, tokens: number, ms: number): number | undefined {
+  if (tokens <= 0 || ms <= 0) return undefined
+  if (speed?.turnId !== turnId) speed = { turnId, tokens: 0, ms: 0 }
+  speed.tokens += tokens
+  speed.ms += ms
+  return speed.tokens >= SPEED_MIN_TOKENS ? Math.round((speed.tokens / speed.ms) * 1000) : undefined
+}
+
 const LEVELS = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
 const level = (v: unknown): string | undefined => (typeof v === 'string' && LEVELS.has(v) ? v : undefined)
 // The main loop's model id, as last read.
@@ -365,7 +383,13 @@ export const register: Register = (on, options) => {
         a.effort === effort && !!a.ultracode === ultracode ? a : { ...a, effort, ultracode },
       ).catch(() => undefined)
     }
-    return yield* next(e)
+    if (e.agentId !== undefined) return yield* next(e)
+    const sentAt = await $.clock.now()
+    const result = yield* next(e)
+    const took = (await $.clock.now()) - sentAt
+    const tps = addSpeed(e.turnId, result.usage?.output_tokens ?? 0, took)
+    if (tps !== undefined) await update($, activity, a => (a.tps === tps ? a : { ...a, tps })).catch(() => undefined)
+    return result
   })
 
   // /model and /config: show the new model at once, not at the next request.

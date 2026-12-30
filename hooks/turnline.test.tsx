@@ -190,3 +190,45 @@ test('a switch of model or effort shows at once, before any request', async ($, 
   await run('effort', 'low')
   expect(await drawn()).toContain('Sonnet 5.5 (Max)')
 })
+
+test("the turn's output speed: tokens over request time, tools and subagents left out", async ($, on) => {
+  let now = NOW
+  let usage = { output_tokens: 0 }
+  let took = 0
+  on('clock.now', () => ({ value: now }))
+  on('clock.after', () => ({ value: undefined }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  on('turn.step', async function* (_, e) {
+    now += took
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage } as never
+  })
+  const step = async (turnId: string, tokens: number, ms: number, agentId?: string) => {
+    usage = { output_tokens: tokens }
+    took = ms
+    const it = $.turn.step({ turnId, index: 0, model: 'claude-opus-5-6', messageCount: 1, agentId } as never)
+    for await (const _ of it as AsyncIterable<unknown>) void _
+  }
+  const drawn = async () => {
+    const ui = await $.ui.mount({ plugin: 'usage-gauge', surface: 'terminal', component: 'PromptHint', props: { isDraft: false, isWorking: false, hint: '' } })
+    const text = JSON.stringify(await ui.find({ type: 'Box' }))
+    await ui.unmount()
+    return text
+  }
+  await $.session.measure({ context: { window: 400_000, tokens: 100_000, percent: 25 }, rateLimits: [], changed: ['context'] })
+
+  // Too few tokens to say.
+  await step('t1', 4, 1500)
+  expect(await drawn()).not.toContain('tok/s')
+
+  await step('t2', 100, 2000)
+  now += 60_000 // a tool runs
+  await step('t2', 700, 6000)
+  await step('a', 5000, 1000, 'a1')
+  expect(await drawn()).toContain('100 tok/s')
+
+  // A short answer keeps the last speed; a new turn starts its own count.
+  await step('t3', 4, 1500)
+  expect(await drawn()).toContain('100 tok/s')
+  await step('t4', 200, 4000)
+  expect(await drawn()).toContain('50 tok/s')
+})

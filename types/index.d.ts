@@ -31,6 +31,8 @@ export type Activity = {
   model?: string
   /** The effort the main thread's last request carried; absent on a model without effort. */
   effort?: string
+  /** Output tokens a second over the latest turn's requests, waiting for the first token included. */
+  tps?: number
   /** Whether ultracode is on for the session (xhigh effort plus dynamic workflows). */
   ultracode?: boolean
   /** Input tokens summed over every response, subagents' included. */
