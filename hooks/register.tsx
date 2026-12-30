@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionUsage, Timer } from 'claude-code'
 
-import type { Ended, Snapshot, Turn, View } from '../types'
+import type { Ended, Snapshot, Speed, Turn, View } from '../types'
 import { parseAccount, tokenFrom, USAGE_URL } from './account'
 import { nextLang, pickLang, STRINGS, type Lang } from './i18n'
 import {
@@ -22,7 +22,7 @@ import {
   record,
   SEP,
   snapshot,
-  speedColor,
+  speedSeg,
   usdColor,
   usdText,
   shownName,
@@ -55,6 +55,9 @@ const lastTurn = atom({ plugin: 'usage-gauge', key: 'turn' } as const, null, { s
 /** The latest main-loop turns, newest last, for their end lines. */
 const ended = atom({ plugin: 'usage-gauge', key: 'ended' } as const, [] as Ended[], { shape: 'ended-1' })
 const ENDED_KEEP = 30
+/** The speed of the request that wrote each reply on screen, by message id. */
+const replies = atom({ plugin: 'usage-gauge', key: 'replies' } as const, {} as Record<string, Speed>, { shape: 'replies-1' })
+const REPLIES_KEEP = 500
 /** The end line whose answer was last copied (its duration), drawn as copied. */
 const copiedTurn = atom({ plugin: 'usage-gauge', key: 'copied' } as const, null as number | null)
 
@@ -134,12 +137,37 @@ let speed: { turnId: string; at: number; tokens: number; ms: number } | undefine
 const SPEED_MIN_TOKENS = 100
 
 /**
- * Tokens a second over the turn's requests; undefined while too few to say.
  * Timed over the whole request, not from the first chunk: a response can
  * arrive buffered, all its chunks in the last few milliseconds.
  */
-const tpsOf = (x: typeof speed): number | undefined =>
-  x && x.tokens >= SPEED_MIN_TOKENS && x.ms > 0 ? Math.round((x.tokens / x.ms) * 1000) : undefined
+const speedOf = (x: { tokens: number; ms: number } | undefined): Speed | undefined =>
+  x && x.tokens > 0 && x.ms > 0
+    ? { tps: Math.max(1, Math.round((x.tokens / x.ms) * 1000)), isShort: x.tokens < SPEED_MIN_TOKENS }
+    : undefined
+
+// Replies by message id: when each was first drawn, and how its text ends.
+const drawnReplies = new Map<string, { at: number; tail: string }>()
+// Speeds claimed while drawing, which may not write state: stored at the next request.
+const claimedLate = new Map<string, Speed>()
+// The latest request whose reply was not drawn by the time it finished.
+let unclaimed: { answer: string; speed: Speed } | undefined
+const tailOf = (text: string): string => text.trim().slice(-200)
+
+/**
+ * Gives a finished request's speed to the reply it wrote. The reply is usually
+ * drawn just before the request ends; one drawn before the request was sent is
+ * an earlier message, whatever its text.
+ */
+async function claimSpeed($: EngineInterface, answer: string, sentAt: number, x: Speed): Promise<void> {
+  const text = answer.trim()
+  if (!text) return
+  const id = [...drawnReplies].reverse().find(([, r]) => r.at >= sentAt && r.tail && text.endsWith(r.tail))?.[0]
+  if (id) await keepSpeeds($, [[id, x]])
+  else unclaimed = { answer: text, speed: x }
+}
+
+const keepSpeeds = ($: EngineInterface, own: [string, Speed][]): Promise<unknown> =>
+  update($, replies, all => Object.fromEntries([...Object.entries(all), ...own].slice(-REPLIES_KEEP)))
 
 const LEVELS = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
 const level = (v: unknown): string | undefined => (typeof v === 'string' && LEVELS.has(v) ? v : undefined)
@@ -285,8 +313,7 @@ async function turnNow($: EngineInterface, durationMs: number): Promise<Ended | 
   const u = await $.session.usage()
   const usd = turnStart.usd !== undefined && u.cost?.usd !== undefined ? u.cost.usd - turnStart.usd : undefined
   // A turn that sent no request leaves the turn before's figures here.
-  const tps = speed && speed.at >= turnStart.at ? tpsOf(speed) : undefined
-  return { durationMs, usd, tps, answer }
+  return { durationMs, usd, answer, ...(speed && speed.at >= turnStart.at ? speedOf(speed) : undefined) }
 }
 
 export const register: Register = (on, options) => {
@@ -383,6 +410,13 @@ export const register: Register = (on, options) => {
     }
     if (e.agentId !== undefined) return yield* next(e)
     const sentAt = await $.clock.now()
+    unclaimed = undefined
+    if (claimedLate.size > 0) {
+      const late = [...claimedLate]
+      await keepSpeeds($, late)
+        .then(() => late.forEach(([id]) => claimedLate.delete(id)))
+        .catch(() => undefined)
+    }
     const result = yield* next(e)
     const took = (await $.clock.now()) - sentAt
     const tokens = result.usage?.output_tokens ?? 0
@@ -390,6 +424,8 @@ export const register: Register = (on, options) => {
       if (speed?.turnId !== e.turnId) speed = { turnId: e.turnId, at: sentAt, tokens: 0, ms: 0 }
       speed.tokens += tokens
       speed.ms += took
+      const own = speedOf({ tokens, ms: took })
+      if (own) await claimSpeed($, result.answer, sentAt, own).catch(() => undefined)
     }
     return result
   })
@@ -433,8 +469,8 @@ export const register: Register = (on, options) => {
     const u = await $.session.usage({ breakdown: 'summary' })
     // Before anything slow: the turn's end line may be drawing now.
     const spent = turnStart?.usd !== undefined && u.cost?.usd !== undefined ? u.cost.usd - turnStart.usd : undefined
-    const tps = speed?.turnId === e.turnId ? tpsOf(speed) : undefined
-    await update($, ended, list => [...list, { durationMs: e.durationMs, usd: spent, tps, answer: e.answer }].slice(-ENDED_KEEP))
+    const ran = speed?.turnId === e.turnId ? speedOf(speed) : undefined
+    await update($, ended, list => [...list, { durationMs: e.durationMs, usd: spent, answer: e.answer, ...ran }].slice(-ENDED_KEEP))
     const b = u.context.breakdown
     await update($, activity, a => ({
       ...a,
@@ -536,6 +572,7 @@ export const register: Register = (on, options) => {
     const t = STRINGS[await read($, langNow)]
     const usd = turn.usd !== undefined && turn.usd > 0 && cfg.showCost !== 'never' ? turn.usd : undefined
     const answer = turn.answer
+    const ran = turn.tps !== undefined ? speedSeg({ tps: turn.tps, isShort: turn.isShort }) : undefined
     const { Box, Button, Text } = $.ui.resolve(e)
     // A click reaches a Button only in the fullscreen terminal; on the main
     // screen the line points to /copy, which copies the latest answer.
@@ -548,9 +585,9 @@ export const register: Register = (on, options) => {
         <Box flexDirection="row" paddingLeft={2}>
           {usd !== undefined && <Text dimColor>{t.turnCost}</Text>}
           {usd !== undefined && <Text color={usdColor(usd)}>{usdText(usd)}</Text>}
-          {usd !== undefined && turn.tps !== undefined && <Text dimColor>{SEP}</Text>}
-          {turn.tps !== undefined && <Text color={speedColor(turn.tps)}>{turn.tps} tok/s</Text>}
-          {(usd !== undefined || turn.tps !== undefined) && answer && <Text>{'     '}</Text>}
+          {usd !== undefined && ran && <Text dimColor>{SEP}</Text>}
+          {ran && (ran.color ? <Text color={ran.color}>{ran.text}</Text> : <Text dimColor>{ran.text}</Text>)}
+          {(usd !== undefined || ran) && answer && <Text>{'     '}</Text>}
           {answer && isClickable && (
             <Button
               key={`copy:${turn.durationMs}`}
@@ -565,6 +602,33 @@ export const register: Register = (on, options) => {
             />
           )}
           {answer && !isClickable && <Text dimColor>{t.copy} /copy</Text>}
+        </Box>
+      </Box>
+    )
+  }).catch(($, e, next) => next(e))
+
+  // Under each reply, the speed of the request that wrote it.
+  on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
+    const drawn = await next(e)
+    if (!cfg.replySpeed || e.surface !== 'terminal' || e.props.isSummary) return drawn
+    const id = e.requestId
+    if (!drawnReplies.has(id)) {
+      const tail = tailOf(e.props.text)
+      drawnReplies.set(id, { at: await $.clock.now(), tail })
+      if (unclaimed && tail && unclaimed.answer.endsWith(tail)) {
+        claimedLate.set(id, unclaimed.speed)
+        unclaimed = undefined
+      }
+    }
+    const own = (await read($, replies))[id] ?? claimedLate.get(id)
+    if (!own) return drawn
+    const seg = speedSeg(own)
+    const { Box, Text } = $.ui.resolve(e)
+    return (
+      <Box flexDirection="column">
+        {drawn}
+        <Box paddingLeft={2}>
+          {seg.color ? <Text color={seg.color}>{seg.text}</Text> : <Text dimColor>{seg.text}</Text>}
         </Box>
       </Box>
     )

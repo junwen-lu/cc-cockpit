@@ -1,6 +1,6 @@
 import type { PluginOptions, SessionMeasureInput } from 'claude-code'
 
-import type { Account, Activity, Limit, Pace, Snapshot, Turn, View } from '../types'
+import type { Account, Activity, Limit, Pace, Snapshot, Speed, Turn, View } from '../types'
 import { spent, span, STRINGS, type Lang } from './i18n'
 
 export type Usage = Omit<SessionMeasureInput, 'changed'>
@@ -19,6 +19,7 @@ export type Config = {
   showSession: boolean
   showLastTurn: boolean
   turnFooter: boolean
+  replySpeed: boolean
   resetNotify: boolean
   language: 'auto' | Lang
   lang: Lang
@@ -38,6 +39,7 @@ export const DEFAULTS: Config = {
   showSession: true,
   showLastTurn: true,
   turnFooter: true,
+  replySpeed: true,
   resetNotify: true,
   language: 'auto',
   lang: 'en',
@@ -63,6 +65,7 @@ export function readConfig(o: PluginOptions): Config {
     showSession: typeof o.showSession === 'boolean' ? o.showSession : DEFAULTS.showSession,
     showLastTurn: typeof o.showLastTurn === 'boolean' ? o.showLastTurn : DEFAULTS.showLastTurn,
     turnFooter: typeof o.turnFooter === 'boolean' ? o.turnFooter : DEFAULTS.turnFooter,
+    replySpeed: typeof o.replySpeed === 'boolean' ? o.replySpeed : DEFAULTS.replySpeed,
     resetNotify: typeof o.resetNotify === 'boolean' ? o.resetNotify : DEFAULTS.resetNotify,
     language: o.language === 'zh' || o.language === 'en' ? o.language : 'auto',
     lang: o.language === 'zh' ? 'zh' : 'en',
@@ -294,6 +297,10 @@ export type Seg = {
  * 2,000 real turns, about nine in ten ran at 50 or more and under 1% below 20.
  */
 export const speedColor = (tps: number): Seg['color'] => (tps >= 50 ? 'success' : tps >= 20 ? 'warning' : 'error')
+
+/** A speed as drawn: in its colour, or grey when too short to judge by. */
+export const speedSeg = (x: Speed): Seg =>
+  x.isShort ? { text: `${x.tps} tok/s`, dim: true } : { text: `${x.tps} tok/s`, color: speedColor(x.tps) }
 
 /** A model id Claude Code has no label for, as it labels the others: "claude-opus-5-6" is "Opus 5.6". */
 export function modelName(model: string): string {

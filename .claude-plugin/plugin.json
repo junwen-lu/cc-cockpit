@@ -1,6 +1,6 @@
 {
   "name": "usage-gauge",
-  "version": "0.12.8",
+  "version": "0.12.9",
   "license": "MIT",
   "description": "Colored usage rows under the prompt: context window, 5-hour, 7-day and per-model (Fable) limits, session activity, prompt cache lifetime and hit rate, and what the last turn cost; warnings near the limits, /gauge for details and /gauge-view to switch views.",
   "author": {
@@ -102,6 +102,12 @@
       "type": "boolean",
       "title": "Cost, speed and copy on each turn's end line",
       "description": "After 'Baked for 3s', show what the turn cost, its output speed and a ⧉ button that copies its answer.",
+      "default": true
+    },
+    "replySpeed": {
+      "type": "boolean",
+      "title": "Speed under each reply",
+      "description": "Under each piece of text Claude writes, show the output speed of the request that wrote it.",
       "default": true
     },
     "language": {

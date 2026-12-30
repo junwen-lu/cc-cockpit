@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.9 — 2026-12-30
+
+- Each reply in a turn has its output speed on the line under it, that of the request that wrote
+  it. Turn it off with `replySpeed`.
+- Speeds of under 100 tokens show in grey, on the end line too, instead of being left out.
+
 ## 0.12.8 — 2026-12-30
 
 - The output speed moves from the last line to each turn's end line, beside the cost

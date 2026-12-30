@@ -59,8 +59,10 @@ Under each turn's end line, what the turn cost, its output speed and a copy butt
 ```
 
 - **Speed**: the turn's output tokens over its requests' time, the wait for the first token
-  included, tools and subagents not; green from 50, yellow from 20, red below. Left out when the
-  turn wrote under 100 tokens, too few to say.
+  included, tools and subagents not; green from 50, yellow from 20, red below. Grey when
+  the turn wrote under 100 tokens: the wait is then most of the time, and the figure says little.
+- **Each reply** in a turn has its own speed on the line under it, that of the request that wrote
+  it. Requests that only call tools have no text to put it under. Turn it off with `replySpeed`.
 - **Copy**: in the fullscreen terminal, click **⧉** to put that turn's answer on the
   clipboard; it turns into `✓ copied`. On the main screen clicks do not reach it, so the line
   reads `⧉ /copy`: Claude Code's own `/copy` copies the latest answer.
@@ -124,6 +126,7 @@ Set these in `/config` (or when installing):
 | `showSession` | true | session details on the last line |
 | `showLastTurn` | true | what the last turn added and took |
 | `turnFooter` | true | cost, output speed and a ⧉ copy button on each turn's end line |
+| `replySpeed` | true | the output speed under each reply |
 
 ## Install
 

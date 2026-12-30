@@ -64,10 +64,13 @@ export type Turn = {
 }
 
 /**
- * A main-loop turn that ended, for its end line: what it cost, its output tokens
- * a second (the wait for the first token included) and its answer.
+ * Output tokens a second, the wait for the first token included. `isShort`: so few
+ * tokens that the wait is most of the time, so the figure says little.
  */
-export type Ended = { durationMs: number; usd?: number; tps?: number; answer: string }
+export type Speed = { tps: number; isShort?: boolean }
+
+/** A main-loop turn that ended, for its end line: what it cost, its speed and its answer. */
+export type Ended = { durationMs: number; usd?: number; answer: string } & Partial<Speed>
 
 declare module 'claude-code' {
   interface PluginState {
@@ -79,6 +82,7 @@ declare module 'claude-code' {
       view: View
       pace: Shaped<Pace>
       ended: Shaped<Ended[]>
+      replies: Shaped<Record<string, Speed>>
       lang: 'zh' | 'en'
       copied: number | null
     }

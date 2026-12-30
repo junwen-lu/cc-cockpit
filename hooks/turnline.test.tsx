@@ -234,7 +234,7 @@ test("a turn's end line shows its output speed: tokens over request time, tools 
   await done('t1', 69_000)
   expect(await line(69_000)).toContain('100 tok/s')
 
-  // Too few tokens to say: no speed, not the turn before's; that line keeps its own.
+  // Too few tokens to judge by: its own speed, in grey; the line before keeps its own.
   now += 60_000
   const at = now
   await prompt()
@@ -243,6 +243,59 @@ test("a turn's end line shows its output speed: tokens over request time, tools 
   await done('t2', 1500)
   const short = await line(1500)
   expect(short).toContain('/copy')
-  expect(short).not.toContain('tok/s')
+  expect(short).toContain('3 tok/s')
+  expect(short).not.toContain('error')
   expect(await line(69_000)).toContain('100 tok/s')
+})
+
+test('each reply shows the speed of the request that wrote it', async ($, on) => {
+  let now = NOW
+  let during: (() => Promise<unknown>) | undefined
+  let reply = { answer: '', tokens: 0, ms: 0 }
+  on('clock.now', () => ({ value: now }))
+  on('clock.after', () => ({ value: undefined }))
+  on('turn.step', async function* (_, e) {
+    now += reply.ms
+    await during?.()
+    return { turnId: e.turnId, index: e.index, answer: reply.answer, toolUses: [], stopReason: 'end_turn', usage: { output_tokens: reply.tokens } } as never
+  })
+  const step = async (answer: string, tokens: number, ms: number, draw?: () => Promise<unknown>, agentId?: string) => {
+    reply = { answer, tokens, ms }
+    during = draw
+    const it = $.turn.step({ turnId: 't1', index: 0, model: 'claude-opus-5-6', messageCount: 1, agentId } as never)
+    for await (const _ of it as AsyncIterable<unknown>) void _
+    now += 1000
+  }
+  const draw = async (requestId: string, text: string) => {
+    const ui = await $.ui.mount({ plugin: 'usage-gauge', surface: 'terminal', component: 'AssistantMessage', requestId, props: { text, isFirstOfReply: true } } as never)
+    const box = await ui.find({ type: 'Box' })
+    await ui.unmount()
+    return box ? JSON.stringify(box) : ''
+  }
+
+  // A message from before: the same text later is not its.
+  expect(await draw('old', 'ok')).not.toContain('tok/s')
+  now += 1000
+
+  // Drawn before its request ends, as in a session.
+  await step('First, the date.', 200, 2000, () => draw('m1', 'First, the date.'))
+  await step('ok', 4, 1500, () => draw('m2', 'ok'))
+  // Drawn after it.
+  await step('Done.\n', 300, 10_000)
+  const m3 = await draw('m3', 'Done.')
+  expect(m3).toContain('30 tok/s')
+  expect(m3).toContain('warning')
+  await step('', 50, 1000) // a request that only calls a tool
+  expect(await draw('m3', 'Done.')).toContain('30 tok/s')
+  // A subagent's request is no reply here.
+  await step('Agent text', 500, 1000, () => draw('m4', 'Agent text'), 'a1')
+
+  const m1 = await draw('m1', 'First, the date.')
+  expect(m1).toContain('100 tok/s')
+  expect(m1).toContain('success')
+  const m2 = await draw('m2', 'ok')
+  expect(m2).toContain('3 tok/s')
+  expect(m2).toContain('dimColor')
+  expect(await draw('old', 'ok')).not.toContain('tok/s')
+  expect(await draw('m4', 'Agent text')).not.toContain('tok/s')
 })
