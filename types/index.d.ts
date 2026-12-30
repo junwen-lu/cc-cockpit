@@ -73,11 +73,23 @@ export type Speed = { tps: number; isShort?: boolean }
 export type Used = { input: number; output: number }
 
 /**
+ * What most of a turn's cost went to: subagents (`percent` of it), a cache lost and
+ * filled again (`tokens`, and why it was lost), a long conversation read back at every
+ * request (`tokens` each), new input, or output.
+ */
+export type Why =
+  | { kind: 'agents'; percent: number }
+  | { kind: 'cache'; cause: 'expired' | 'model' | 'effort' | 'lost'; tokens: number }
+  | { kind: 'context'; requests: number; tokens: number }
+  | { kind: 'input'; tokens: number }
+  | { kind: 'output' }
+
+/**
  * A main-loop turn that ended, for its end line: what it cost, its speed (`isAverage`
  * when over several requests), the tokens it used, subagents' too, and its answer.
  * `line` is the end line drawn for it, when one was before the turn was recorded.
  */
-export type Ended = { durationMs: number; line?: string; usd?: number; answer: string; isAverage?: boolean; used?: Used } & Partial<Speed>
+export type Ended = { durationMs: number; line?: string; usd?: number; answer: string; isAverage?: boolean; used?: Used; why?: Why } & Partial<Speed>
 
 declare module 'claude-code' {
   interface PluginState {

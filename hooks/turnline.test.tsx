@@ -344,12 +344,20 @@ function turnKit($: Engine, on: On) {
   let now = NOW
   let usd = 0
   let tokens = 0
+  let input = { read: 0, written: 0 }
   const copied: string[] = []
   on('clock.now', () => ({ value: now }))
   on('clock.after', () => ({ value: undefined }))
   on('session.usage', () => ({
-    value: { context: { window: 400_000, tokens: 100_000, percent: 25 }, rateLimits: [], cost: { usd }, startedAt: NOW },
+    value: {
+      context: { window: 400_000, tokens: 100_000, percent: 25 },
+      rateLimits: [],
+      cost: { usd },
+      promptCache: { isWarm: true, ttl: '1h' as const, lastMissCauses: ['ttl_expired_1h' as const] },
+      startedAt: NOW,
+    },
   }))
+  on('agent.list', () => ({ value: (kit.agent === undefined ? [] : [{ id: 'a1', status: 'running', cost: { usd: kit.agent } }]) as never }))
   on('session.messages', () => ({ value: [{ role: 'assistant' as const, text: 'latest answer', toolUses: [] }] }))
   on('session.measure', (_, e) => ({ changed: e.changed }))
   on('prompt.submit', (_, e) => ({ text: e.text }))
@@ -363,34 +371,36 @@ function turnKit($: Engine, on: On) {
   on('turn.step', async function* (_, e) {
     now += 1000
     usd += 1
-    const usage = { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: tokens }
+    const usage = { model: e.model, input_tokens: 0, cache_creation_input_tokens: input.written, cache_read_input_tokens: input.read, output_tokens: tokens }
     return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage } as never
   })
   const submit = (turnId?: string) => $.prompt.submit({ text: 'hi', wait: false, origin: { kind: 'composer' }, turnId })
   const start = (turnId: string) => $.turn.start({ text: 'hi', turnId })
-  const step = async (turnId: string, n: number) => {
+  const step = async (turnId: string, n: number, sent = { read: 0, written: 0 }, agentId?: string) => {
     tokens = n
-    for await (const _ of $.turn.step({ turnId, index: 0, model: 'claude-opus-5-6', messageCount: 1 } as never) as AsyncIterable<unknown>) void _
+    input = sent
+    for await (const _ of $.turn.step({ turnId, index: 0, model: 'claude-opus-5-6', messageCount: 1, agentId } as never) as AsyncIterable<unknown>) void _
     // What the session measures after each response.
     await $.session.measure({ context: { window: 400_000, tokens: 100_000, percent: 25 }, rateLimits: [], cost: { usd }, changed: ['cost'] })
   }
   const complete = (turnId: string, durationMs: number, answer = turnId) =>
     $.turn.complete({ answer, durationMs, isAborted: false, turnId, reason: 'answer' })
-  const line = async (requestId: string, durationMs: number, copies = false) => {
+  const line = async (requestId: string, durationMs: number, copies = false, columns = 120) => {
     const ui = await $.ui.mount({
       plugin: 'usage-gauge',
       surface: 'terminal',
       component: 'TurnDuration',
       requestId,
       props: { word: 'Baked', durationMs },
-      viewport: { columns: 120, rows: 40, isFullscreen: true },
+      viewport: { columns, rows: 40, isFullscreen: true },
     } as never)
     const text = JSON.stringify((await ui.find({ type: 'Box' })) ?? '')
     if (copies) await ui.press({ key: `copy:${requestId}` })
     await ui.unmount()
     return text
   }
-  return { submit, start, step, complete, line, copied, pass: (ms: number) => void (now += ms) }
+  const kit = { submit, start, step, complete, line, copied, pass: (ms: number) => void (now += ms), agent: undefined as number | undefined }
+  return kit
 }
 
 test('a prompt typed during a turn does not restart its count', async ($, on) => {
@@ -448,4 +458,57 @@ test('end lines keep their figures over a long session', async ($, on) => {
   }
   expect(await line('l0', 1000)).toContain('↓out 100')
   expect(await line('l59', 1059)).toContain('↓out 159')
+})
+
+test('the end line says why a turn cost much, when it fits', async ($, on) => {
+  const kit = turnKit($, on)
+  await kit.start('t1')
+  await kit.step('t1', 100, { read: 0, written: 200_000 })
+  await kit.complete('t1', 1000)
+  // New input at $1 is no news; from the red threshold it would be.
+  expect(await kit.line('l1', 1000)).not.toContain('new input')
+  await kit.start('t2')
+  await kit.step('t2', 100, { read: 20_000, written: 185_000 })
+  await kit.complete('t2', 1100)
+  expect(await kit.line('l2', 1100)).toContain('$1.00 (cache expired, 180k cached again)')
+  const narrow = await kit.line('l2', 1100, false, 60)
+  expect(narrow).toContain('$1.00')
+  expect(narrow).not.toContain('cache expired')
+})
+
+test("the line under a background subagent's result covers all since its turn began", async ($, on) => {
+  const kit = turnKit($, on)
+  await kit.start('t1') // launches the subagent
+  await kit.step('t1', 100)
+  await kit.complete('t1', 1000)
+  kit.agent = 1
+  await kit.step('a', 5000, undefined, 'a1') // $1 more, after t1 has ended
+  kit.agent = undefined // done, and gone from the list
+  kit.pass(10_000)
+  await kit.start('t2') // its result
+  await kit.step('t2', 50)
+  // Drawn just before the turn is recorded: 13 s since t1 began, though t2 took one.
+  const drawn = await kit.line('l2', 13_000)
+  await kit.complete('t2', 1000)
+  for (const text of [drawn, await kit.line('l2', 13_000)]) {
+    expect(text).toContain('$3.00')
+    expect(text).toContain('avg 75 tok/s')
+    expect(text).toContain('↓out 5.2k')
+  }
+  // The next turn is its own again.
+  await kit.start('t3')
+  await kit.step('t3', 70)
+  expect(await kit.line('l3', 1000)).toContain('↓out 70')
+})
+
+test('subagents show as the reason when most of the cost is theirs', async ($, on) => {
+  const kit = turnKit($, on)
+  await kit.start('t1')
+  await kit.step('t1', 100)
+  kit.agent = 1
+  await kit.step('a', 5000, undefined, 'a1')
+  kit.agent = 2
+  await kit.step('a', 5000, undefined, 'a1')
+  await kit.complete('t1', 3000)
+  expect(await kit.line('l1', 3000)).toContain('$3.00 (subagents 67%)')
 })

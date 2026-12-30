@@ -1,6 +1,6 @@
 {
   "name": "usage-gauge",
-  "version": "0.12.12",
+  "version": "0.13.0",
   "license": "MIT",
   "description": "Claude Code usage under the prompt: context window, 5-hour, weekly and per-model limits with run-out forecasts, model and effort, session and prompt cache; and on each turn's end line its cost, output speed and tokens. Warns near the limits. /gauge for details, /gauge-view to switch views, /gauge-lang for the language.",
   "author": {
@@ -66,19 +66,25 @@
       "type": "number",
       "title": "Gauge width (cells)",
       "description": "Cells in each gauge; 0 shows percentages only.",
-      "default": 5
+      "default": 8
     },
     "barStyle": {
       "type": "string",
       "title": "Gauge style",
-      "description": "block █, line ━, dots ●○ or shade ▰▱; the unused part draws grey.",
+      "description": "block [█░], line ━, dots ●○ or shade ▰▱; the unused part draws grey.",
       "options": [
         "block",
         "line",
         "dots",
         "shade"
       ],
-      "default": "shade"
+      "default": "block"
+    },
+    "paceMark": {
+      "type": "boolean",
+      "title": "Compare with an even pace",
+      "description": "Draw a │ on each limit's bar where an even use until its reset would be by now: filled short of it is room to spare; past it the line turns red and the cells beyond it yellow.",
+      "default": true
     },
     "refreshSeconds": {
       "type": "number",
@@ -133,6 +139,12 @@
       "title": "Turn cost, red ($)",
       "description": "A turn that cost this much or more is red on its end line.",
       "default": 2
+    },
+    "costReason": {
+      "type": "boolean",
+      "title": "Say why a turn cost much",
+      "description": "After a turn's cost, what most of it went to: a lost prompt cache or subagents from the yellow threshold, long context, new input or output from the red one.",
+      "default": true
     },
     "language": {
       "type": "string",

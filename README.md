@@ -10,16 +10,16 @@ the context window, your limits, and the rest.
 ![usage-gauge under the Claude Code prompt](docs/screenshot-en.png)
 
 ```
-Context ▰▰▰▰▱ 72% · 286k / 400k used · 81k to auto-compact · compacted 1× · Opus 5.6 (High)
-5-hour ▱▱▱▱▱ 5%   Weekly ▰▰▰▰▱ 72%   Fable weekly ▰▰▰▰▱ 89.5% runs out in ~17h · resets in 1d
+Context [██████░░] 72% · 286k / 400k used · 81k to auto-compact · compacted 1× · Opus 5.6 (High)
+5-hour [░░░│░░░░░] 5%   Weekly [██████░│░] 72%   Fable weekly [███████│░] 89.5% runs out in ~17h · resets in 1d
 Session 33m · 2 turns · cache hits 99% · last turn 2m24s
 ```
 
 In Chinese (by default it follows Claude Code's own language; switch any time with `/gauge-lang`):
 
 ```
-上下文 ▰▰▰▰▱ 72% · 已用 286k / 400k · 距自动压缩 81k · 已压缩1次 · Opus 5.6 (High)
-5小时额度 ▱▱▱▱▱ 5%   本周额度 ▰▰▰▰▱ 72%   Fable本周 ▰▰▰▰▱ 89.5% 约17小时后用完 · 1天后重置
+上下文 [██████░░] 72% · 已用 286k / 400k · 距自动压缩 81k · 已压缩1次 · Opus 5.6 (High)
+5小时额度 [░░░│░░░░░] 5%   本周额度 [██████░│░] 72%   Fable本周 [███████│░] 89.5% 约17小时后用完 · 1天后重置
 会话 33分钟 · 2轮对话 · 缓存命中 99% · 上一轮 2分24秒
 ```
 
@@ -34,6 +34,8 @@ In Chinese (by default it follows Claude Code's own language; switch any time wi
   as **Fable** when your subscription has them. A limit shows when it resets only once it needs
   attention (yellow at 80%, red at 95%), or when at its pace it will **run out before it resets**:
   the pace of the last two hours when there is one, else the window's average so far.
+  The `│` on a limit's bar is where an even use until the reset would be by now: filled short of it
+  is room to spare; past it the line turns red and the cells beyond it yellow. Turn it off with `paceMark`.
 - **Last line** (dim): session age, turns, running background tasks, prompt-cache hit rate and how long
   the cache stays warm (yellow in its last five minutes; "cache expired" once it has), the estimated cost when billed per token, and how long the last turn took.
 
@@ -48,7 +50,7 @@ Gauges are green, turn yellow at the warning threshold and red at the critical o
 Each line fits the terminal's width and never wraps. In a narrow window the least important parts
 go first: on the context line the model, the last turn, then the compaction details; on the
 limits line the names shorten (`5h`, `Week`, `Fable`), then reset times give way to run-out
-forecasts, then the bars go; on the last line the last turn and the turn count.
+forecasts, then the bars shorten and go; on the last line the last turn and the turn count.
 
 ## Turn end line
 
@@ -75,6 +77,17 @@ Under each turn's end line, what the turn cost, its output speed, the tokens it 
   reads `⧉ /copy`: Claude Code's own `/copy` copies the latest answer.
 - **Cost**: the session cost's growth over the turn, an estimate on a subscription. Green
   under $0.50, yellow under $2, red from there (`costWarn`, `costCritical`). Hidden when `showCost` is `never`.
+- **Why it cost that**: after a cost that is not green, what most of it went to:
+  - `subagents 56%`: subagents' work.
+  - `cache expired, 180k cached again`: the conversation had left the prompt cache and was sent anew;
+    also `model changed`, `effort changed` or `cache lost`.
+  - From red only: `40 requests × 300k context` (a long conversation read back at every request; a
+    `/compact` or a new session helps), `250k new input`, or `mostly output`.
+
+  Nothing when no part reaches 40%, or when the window is too narrow. The shares are estimates
+  from token counts and list-price ratios. Turn it off with `costReason`.
+- **Background subagents**: the line under their last result covers all the time it gives, from the turn
+  that launched them, so their cost is in it.
 - Only turns that end while the mod is loaded get the line, and it stays for the latest 200. Turn it off with `turnFooter`.
 
 ## Reminders
@@ -139,14 +152,16 @@ Set these in `/config` (or when installing):
 | `toasts` | true | show warnings |
 | `resetNotify` | true | system notification when a limit at its critical level resets |
 | `showCost` | auto | `auto` (only per-token billing), `always`, `never` |
-| `barWidth` | 5 | cells per gauge; 0 = percentages only |
-| `barStyle` | shade | `shade` ▰▱, `block` █, `line` ━, `dots` ●○ |
+| `barWidth` | 8 | cells per gauge; 0 = percentages only |
+| `barStyle` | block | `block` [█░], `shade` ▰▱, `line` ━, `dots` ●○ |
+| `paceMark` | true | draw a `│` on each limit's bar where an even use would be by now |
 | `language` | auto | `auto` (Claude Code's language, then the locale), `zh`, `en` |
 | `refreshSeconds` | 30 | countdown refresh between turns |
 | `speedWarn` | 50 | an output speed under this is yellow, tok/s |
 | `speedCritical` | 20 | an output speed under this is red, tok/s |
 | `costWarn` | 0.5 | a turn's cost from this is yellow, $ |
 | `costCritical` | 2 | a turn's cost from this is red, $ |
+| `costReason` | true | say why a turn cost much |
 | `showSession` | true | session details on the last line |
 | `showLastTurn` | true | what the last turn added and took |
 | `turnFooter` | true | cost, output speed, tokens and a ⧉ copy button on each turn's end line |

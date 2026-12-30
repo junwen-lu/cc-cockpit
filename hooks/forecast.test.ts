@@ -42,7 +42,7 @@ test('the forecast shows on the limits line, with the reset time', async () => {
   const pace = { 'model:fable': { resetsAt: fable.resetsAt, points: [[NOW - H, 70], [NOW, 80]] as [number, number][] } }
   const zh: Config = { ...DEFAULTS, lang: 'zh' }
   expect(layoutText(layout(s, zh, a, null, null, 200, 'limits', pace))).toEqual([
-    'Fable本周 ▰▰▰▰▱ 80% 约2小时后用完 · 18小时后重置',
+    'Fable本周 [██████░│░] 80% 约2小时后用完 · 18小时后重置',
   ])
 })
 
@@ -130,7 +130,7 @@ test('the lines fit narrow windows (67 and 54 columns), footer indent included',
     }
   }
   expect(layoutText(layout(s, zh, a, act, turn, 67, 'full', pace))).toEqual([
-    '上下文 ▰▰▰▰▱ 85% · 已用 341k / 400k · 距自动压缩 26k',
+    '上下文 [███████░] 85% · 已用 341k / 400k · 距自动压缩 26k',
     '5小时 6%   本周 72%   Fable 89.5% 约17小时后用完',
     '会话 56分钟 · 10轮对话 · 缓存命中 99% · 上一轮 8秒',
   ])

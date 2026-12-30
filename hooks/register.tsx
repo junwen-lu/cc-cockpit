@@ -3,10 +3,12 @@ import type { EngineInterface, Register, SessionUsage, Timer } from 'claude-code
 
 import type { Ended, Snapshot, Speed, Turn, Used, View } from '../types'
 import { credentialsDir, parseAccount, tokenFrom, USAGE_URL, usesOwnBilling } from './account'
+import { addRequest, lostTokens, NO_SPEND, sizeOf, spendSince, whyOf, type Spend } from './why'
 import { isLang, LANGS, nextLang, pickLang, STRINGS, type Lang } from './i18n'
 import {
   allLimits,
-  bar,
+  barPieces,
+  bracketsOf,
   COLOR,
   crossings,
   DEFAULTS,
@@ -26,6 +28,8 @@ import {
   speedSeg,
   usdColor,
   usdText,
+  whyText,
+  cells,
   shownName,
   shownNotes,
   type Fit,
@@ -132,9 +136,10 @@ async function refresh($: EngineInterface, mode: Mode): Promise<void> {
   await take($, await $.session.usage(), mode)
 }
 
-// Output tokens and request time of the latest turn, for its speed; `replies` is how
-// many of its `requests` wrote text.
-let speed: { turnId: string; tokens: number; ms: number; requests: number; replies: number } | undefined
+// How many requests of the latest turn wrote text. One that goes on with a turn whose
+// line waits for subagents starts at one: its line covers both.
+let replied: { turnId: string; replies: number } | undefined
+let isWaitedFor = false
 // Under this many tokens the wait for the first one is most of the time.
 const SPEED_MIN_TOKENS = 100
 
@@ -146,9 +151,6 @@ const speedOf = (x: { tokens: number; ms: number } | undefined): Speed | undefin
   x && x.tokens > 0 && x.ms > 0
     ? { tps: Math.max(1, Math.round((x.tokens / x.ms) * 1000)), isShort: x.tokens < SPEED_MIN_TOKENS }
     : undefined
-
-/** The turn's speed for its end line: all its output tokens over all its request time. */
-const turnSpeed = (x: NonNullable<typeof speed>): Partial<Ended> => ({ ...speedOf(x), isAverage: x.requests > 1 })
 
 // Replies by message id: when each was first drawn, and how its text ends.
 const drawnReplies = new Map<string, { at: number; tail: string }>()
@@ -323,27 +325,57 @@ async function countCompaction($: EngineInterface): Promise<void> {
   await update($, activity, a => ({ ...a, compactions: (a.compactions ?? 0) + 1 }))
 }
 
-/** Tokens used by every request seen, subagents' included, as the session's cost is. */
-let used: Used = { input: 0, output: 0 }
+/**
+ * What the session has run up since this mod loaded, only ever growing, so that any
+ * stretch of it is one reading less another: all tokens, the subagents' cost, where the
+ * main thread's went, and its requests' output and time, for the speed.
+ */
+type Tally = { used: Used; agentUsd: number; spend: Spend; timed: { tokens: number; ms: number; requests: number } }
+let tally: Tally = { used: { input: 0, output: 0 }, agentUsd: 0, spend: NO_SPEND, timed: { tokens: 0, ms: 0, requests: 0 } }
 
 function countUsed(u: { input_tokens: number; cache_creation_input_tokens: number; output_tokens: number } | null): void {
   if (!u) return
-  used = {
-    input: used.input + (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0),
-    output: used.output + (u.output_tokens || 0),
+  const { input, output } = tally.used
+  tally = {
+    ...tally,
+    used: {
+      input: input + (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0),
+      output: output + (u.output_tokens || 0),
+    },
   }
 }
 
-/**
- * The main loop's turn under way: when it began, the session's cost and tokens
- * then, and the end line drawn for it, which comes just before `turn.complete`.
- * From `turn.start`, not the prompt: one typed during a turn joins that turn,
- * and a turn can start without one.
- */
-let running: { turnId: string; at: number; usd?: number; used: Used; line?: { id: string; durationMs: number } } | undefined
+// Each subagent's cost so far: the engine drops it from its list once it is done.
+const agentCosts = new Map<string, number>()
 
-const usedSince = (from: Used): Used | undefined =>
-  used.output > from.output ? { input: used.input - from.input, output: used.output - from.output } : undefined
+async function countAgentUsd($: EngineInterface): Promise<void> {
+  for (const { id, cost } of await $.agent.list()) {
+    const before = agentCosts.get(id) ?? 0
+    if (!cost || cost.usd <= before) continue
+    tally = { ...tally, agentUsd: tally.agentUsd + cost.usd - before }
+    agentCosts.set(id, cost.usd)
+  }
+}
+
+/** The size of the main thread's last request, which the cache holds, and its message count. */
+let held: { tokens: number; messages: number } | undefined
+
+/** When a main-loop turn began, and the session's cost and tally then. */
+type Start = { at: number; usd?: number; tally: Tally }
+/**
+ * The latest turns' starts. An end line closes the time it gives, not always one turn:
+ * after a turn that left subagents working, the line under their result counts from
+ * that turn's start.
+ */
+const starts: Start[] = []
+const STARTS_KEEP = 50
+
+/**
+ * The main loop's turn under way, and the end line drawn for it, which comes just
+ * before `turn.complete`. From `turn.start`, not the prompt: one typed during a turn
+ * joins that turn, and a turn can start without one.
+ */
+let running: { turnId: string; start: Start; line?: { id: string; durationMs: number; start: Start } } | undefined
 
 // End lines of turns this mod did not see: never the turn under way's.
 const strangers = new Set<string>()
@@ -360,29 +392,39 @@ async function turnOf($: EngineInterface, id: string, durationMs: number): Promi
 
 /**
  * The turn that just ended, read afresh: for an end line drawn before
- * `turn.complete` has recorded it. Its duration matches the time since the turn
- * began; any other line is an earlier turn's.
+ * `turn.complete` has recorded it. Its duration reaches back to a turn's start; any
+ * other line is an earlier turn's.
  */
 async function turnNow($: EngineInterface, id: string, durationMs: number): Promise<Ended | undefined> {
   if (!running) return undefined
-  const now = await $.clock.now()
-  if (Math.abs(now - running.at - durationMs) > 1500) return undefined
-  running.line = { id, durationMs }
+  const from = (await $.clock.now()) - durationMs
+  const off = (x: Start) => Math.abs(x.at - from)
+  const start = starts.reduce((a, b) => (off(b) <= off(a) ? b : a), running.start)
+  if (off(start) > 1500) return undefined
+  running.line = { id, durationMs, start }
   const rows = await $.session.messages({ last: 40 })
   if ('deny' in rows) return undefined
   const answer = [...rows].reverse().find(m => m.role === 'assistant' && m.text.trim() !== '')?.text ?? ''
-  return { durationMs, answer, ...(await turnFigures($)) }
+  return { durationMs, answer, ...(await figuresSince($, start)) }
 }
 
-/** What the turn under way has cost and used so far, and its speed. */
-async function turnFigures($: EngineInterface, u?: Usage): Promise<Partial<Ended>> {
-  if (!running) return {}
-  const { turnId, usd: from, used: before } = running
-  const usd = (u ?? (await $.session.usage())).cost?.usd
+/** What the session has cost and used since `start`, why, and its speed. */
+async function figuresSince($: EngineInterface, start: Start, u?: Usage): Promise<Partial<Ended>> {
+  await countAgentUsd($).catch(() => undefined)
+  const total = (u ?? (await $.session.usage())).cost?.usd
+  const { used, agentUsd, spend, timed } = tally
+  const from = start.tally
+  const usd = start.usd !== undefined && total !== undefined ? total - start.usd : undefined
+  const requests = timed.requests - from.timed.requests
   return {
-    usd: from !== undefined && usd !== undefined ? usd - from : undefined,
-    used: usedSince(before),
-    ...(speed?.turnId === turnId ? turnSpeed(speed) : undefined),
+    usd,
+    used:
+      used.output > from.used.output
+        ? { input: used.input - from.used.input, output: used.output - from.used.output }
+        : undefined,
+    why: usd !== undefined && cfg.costReason ? whyOf(usd, agentUsd - from.agentUsd, spendSince(spend, from.spend), cfg) : undefined,
+    ...speedOf({ tokens: timed.tokens - from.timed.tokens, ms: timed.ms - from.timed.ms }),
+    isAverage: requests > 1,
   }
 }
 
@@ -391,6 +433,8 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     const result = await next(e)
+    // Subagents from before this mod loaded are no turn's to come.
+    await countAgentUsd($).catch(() => undefined)
     // Follow Claude Code's own language unless the person chose one.
     const setting = await $.settings.read({ key: 'language' }).catch(() => undefined)
     autoLang = pickLang(cfg.language, setting, await localeOf($))
@@ -454,8 +498,14 @@ export const register: Register = (on, options) => {
   on('turn.start', async ($, e, next) => {
     if (e.agentId !== undefined) return next(e)
     const s = await read($, snap)
+    await countAgentUsd($).catch(() => undefined)
     const usd = (await $.session.usage()).cost?.usd
-    running = { turnId: e.turnId, at: await $.clock.now(), usd, used }
+    const start = { at: await $.clock.now(), usd, tally }
+    running = { turnId: e.turnId, start }
+    starts.push(start)
+    if (starts.length > STARTS_KEEP) starts.shift()
+    replied = { turnId: e.turnId, replies: isWaitedFor ? 1 : 0 }
+    isWaitedFor = false
     base = {
       ctxTokens: s?.ctxTokens,
       usd,
@@ -483,8 +533,12 @@ export const register: Register = (on, options) => {
     if (e.agentId !== undefined) {
       const result = yield* next(e)
       countUsed(result.usage)
+      // At each request: the engine drops the agent, and its cost, once it is done.
+      await countAgentUsd($).catch(() => undefined)
       return result
     }
+    // Fewer messages than before: another conversation (cleared, compacted, rewound).
+    const had = held ? (e.messageCount < held.messages ? 0 : held.tokens) : ((await read($, snap))?.ctxTokens ?? 0)
     const sentAt = await $.clock.now()
     unclaimed = undefined
     if (claimedLate.size > 0) {
@@ -496,15 +550,20 @@ export const register: Register = (on, options) => {
     const result = yield* next(e)
     countUsed(result.usage)
     const took = (await $.clock.now()) - sentAt
+    if (result.usage) {
+      held = { tokens: sizeOf(result.usage), messages: e.messageCount }
+      const lost = lostTokens(result.usage, had)
+      const causes = lost > 0 ? (await $.session.usage()).promptCache?.lastMissCauses : undefined
+      tally = { ...tally, spend: addRequest(tally.spend, result.usage, lost, causes) }
+    }
     const tokens = result.usage?.output_tokens ?? 0
     if (tokens > 0 && took > 0) {
-      if (speed?.turnId !== e.turnId) speed = { turnId: e.turnId, tokens: 0, ms: 0, requests: 0, replies: 0 }
-      speed.tokens += tokens
-      speed.ms += took
-      speed.requests++
-      if (result.answer.trim()) speed.replies++
+      const { timed } = tally
+      tally = { ...tally, timed: { tokens: timed.tokens + tokens, ms: timed.ms + took, requests: timed.requests + 1 } }
+      if (replied?.turnId !== e.turnId) replied = { turnId: e.turnId, replies: 0 }
+      if (result.answer.trim()) replied.replies++
       // A turn's only reply: the end line right under it has the speed already.
-      const isOnly = result.toolUses.length === 0 && speed.replies <= 1 && cfg.turnFooter
+      const isOnly = result.toolUses.length === 0 && replied.replies <= 1 && cfg.turnFooter
       const own = isOnly ? undefined : speedOf({ tokens, ms: took })
       if (own) await claimSpeed($, result.answer, sentAt, own).catch(() => undefined)
     }
@@ -549,10 +608,15 @@ export const register: Register = (on, options) => {
     if (e.agentId !== undefined) return result
     const u = await $.session.usage({ breakdown: 'summary' })
     // Before anything slow: the turn's end line may be drawing now.
-    const figures = running?.turnId === e.turnId ? await turnFigures($, u) : {}
-    const line = running?.line?.durationMs === e.durationMs ? running.line.id : undefined
+    const own = running?.turnId === e.turnId ? running : undefined
+    // The line drawn for it: of its very length, or reaching back to an earlier turn.
+    const isIts = own?.line && (own.line.durationMs === e.durationMs || own.line.start !== own.start)
+    const line = isIts ? own.line : undefined
+    const start = line?.start ?? own?.start
     running = undefined
-    await update($, ended, list => [...list, { durationMs: e.durationMs, line, answer: e.answer, ...figures }].slice(-ENDED_KEEP))
+    const figures = start && (await figuresSince($, start, u))
+    const turn: Ended = { durationMs: line?.durationMs ?? e.durationMs, line: line?.id, answer: e.answer, ...figures }
+    await update($, ended, list => [...list, turn].slice(-ENDED_KEEP))
     const b = u.context.breakdown
     await update($, activity, a => ({
       ...a,
@@ -566,7 +630,7 @@ export const register: Register = (on, options) => {
     const s = await take($, u, 'quiet')
     const act = await read($, activity)
     const after = limitPercents(s, await read($, account))
-    const turn: Turn = {
+    const last: Turn = {
       durationMs: e.durationMs,
       tools: act.tools - (base?.tools ?? act.tools),
       ctxDelta:
@@ -583,7 +647,7 @@ export const register: Register = (on, options) => {
         cacheWrite: e.usage.cache_creation_input_tokens,
       },
     }
-    await update($, lastTurn, () => turn)
+    await update($, lastTurn, () => last)
     base = undefined
     return result
   })
@@ -648,6 +712,7 @@ export const register: Register = (on, options) => {
   // copies its answer. The line names no turn, so its duration finds it.
   on('ui.render', { component: 'TurnDuration' }, async ($, e, next) => {
     const line = await next(e)
+    if (e.props.waitingFor && running) isWaitedFor = true
     if (!cfg.turnFooter || e.surface !== 'terminal' || e.props.waitingFor) return line
     const id = e.requestId
     const turn = await turnOf($, id, e.props.durationMs)
@@ -656,6 +721,15 @@ export const register: Register = (on, options) => {
     const usd = turn.usd !== undefined && turn.usd > 0 && cfg.showCost !== 'never' ? turn.usd : undefined
     const answer = turn.answer
     const ran = turn.tps !== undefined ? speedSeg({ tps: turn.tps, isShort: turn.isShort }, cfg) : undefined
+    // The reason goes when the line would not fit with it; a line cut or wrapped says less.
+    const words = usd !== undefined && turn.why ? whyText(turn.why, await read($, langNow)) : ''
+    const rest = [
+      usd !== undefined ? t.turnCost + usdText(usd) : '',
+      ran ? (turn.isAverage ? t.average : '') + ran.text : '',
+      turn.used ? `↑in ${tokenText(turn.used.input)} ↓out ${tokenText(turn.used.output)}` : '',
+    ].filter(Boolean)
+    const taken = cells(rest.join(SEP) + words + (answer ? `     ${t.copiedMark}` : '')) + 2
+    const why = taken <= (e.viewport?.columns ?? Infinity) ? words : ''
     const { Box, Button, Text } = $.ui.resolve(e)
     // A click reaches a Button only in the fullscreen terminal; on the main
     // screen the line points to /copy, which copies the latest answer.
@@ -668,6 +742,7 @@ export const register: Register = (on, options) => {
         <Box flexDirection="row" paddingLeft={2}>
           {usd !== undefined && <Text dimColor>{t.turnCost}</Text>}
           {usd !== undefined && <Text color={usdColor(usd, cfg)}>{usdText(usd)}</Text>}
+          {why && <Text dimColor>{why}</Text>}
           {usd !== undefined && ran && <Text dimColor>{SEP}</Text>}
           {ran && turn.isAverage && <Text dimColor>{t.average}</Text>}
           {ran && (ran.color ? <Text color={ran.color}>{ran.text}</Text> : <Text dimColor>{ran.text}</Text>)}
@@ -741,14 +816,34 @@ export const register: Register = (on, options) => {
     if (!l.context && l.limits.length === 0 && l.other.length === 0) return hint
 
     const gauge = (item: Item, f: Fit) => {
-      const b = bar(item.percent, f.bar, l.style)
       const { forecast, note } = shownNotes(item, f)
       const isCalm = item.level === 'ok'
+      const { open, close } = bracketsOf(l.style)
       return (
         <Text>
           <Text dimColor>{shownName(item, f)} </Text>
-          {f.bar > 0 && <Text color={COLOR[item.level]}>{b.filled}</Text>}
-          {f.bar > 0 && <Text color="inactive">{b.empty} </Text>}
+          {f.bar > 0 && open && <Text dimColor>{open}</Text>}
+          {barPieces(item.percent, f.bar, l.style, item.even).map((p, i, all) => {
+            const used = COLOR[item.level]
+            // Past an even use is yellow, unless the limit's own level says more.
+            const over = isCalm ? 'warning' : used
+            const isPast = all[i + 1]?.kind === 'over'
+            if (l.style !== 'block') {
+              if (p.kind === 'line') return <Text color={isPast ? 'error' : 'text'}>{p.text}</Text>
+              return <Text color={p.kind === 'empty' ? 'inactive' : p.kind === 'over' ? over : used}>{p.text}</Text>
+            }
+            // Blocks are solid: each cell has its colour behind it too, so none shows a gap.
+            if (p.kind !== 'line') {
+              const fill = p.kind === 'empty' ? 'subtle' : p.kind === 'over' ? over : used
+              return <Text color={fill} backgroundColor={fill}>{p.text}</Text>
+            }
+            // The themes' own red is too pale to read on yellow.
+            if (isPast) return <Text color="#d70000" backgroundColor={over}>┃</Text>
+            // Right at the end of the used cells, the line takes their colour and its far edge.
+            if (all[i - 1]?.kind === 'used') return <Text color="text" backgroundColor={used}>▕</Text>
+            return <Text color="text" backgroundColor="subtle">{p.text}</Text>
+          })}
+          {f.bar > 0 && <Text dimColor>{close} </Text>}
           {isCalm ? <Text>{item.percent}%</Text> : <Text color={COLOR[item.level]}>{item.percent}%</Text>}
           {forecast && <Text color={item.isSoon ? 'error' : 'warning'}> {forecast}</Text>}
           {forecast && note && <Text dimColor>{SEP}</Text>}

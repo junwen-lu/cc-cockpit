@@ -1,6 +1,6 @@
 import type { PluginOptions, SessionMeasureInput } from 'claude-code'
 
-import type { Account, Activity, Limit, Pace, Snapshot, Speed, Turn, View } from '../types'
+import type { Account, Activity, Limit, Pace, Snapshot, Speed, Turn, View, Why } from '../types'
 import { isLang, spent, span, STRINGS, type Lang } from './i18n'
 
 export type Usage = Omit<SessionMeasureInput, 'changed'>
@@ -15,6 +15,7 @@ export type Config = {
   showCost: 'auto' | 'always' | 'never'
   barWidth: number
   barStyle: BarStyle
+  paceMark: boolean
   refreshSeconds: number
   showSession: boolean
   showLastTurn: boolean
@@ -24,6 +25,7 @@ export type Config = {
   speedCritical: number
   costWarn: number
   costCritical: number
+  costReason: boolean
   resetNotify: boolean
   language: 'auto' | Lang
   lang: Lang
@@ -37,8 +39,9 @@ export const DEFAULTS: Config = {
   cacheWarnSeconds: 60,
   toasts: true,
   showCost: 'auto',
-  barWidth: 5,
-  barStyle: 'shade',
+  barWidth: 8,
+  barStyle: 'block',
+  paceMark: true,
   refreshSeconds: 30,
   showSession: true,
   showLastTurn: true,
@@ -48,6 +51,7 @@ export const DEFAULTS: Config = {
   speedCritical: 20,
   costWarn: 0.5,
   costCritical: 2,
+  costReason: true,
   resetNotify: true,
   language: 'auto',
   lang: 'en',
@@ -67,6 +71,7 @@ export function readConfig(o: PluginOptions): Config {
     cacheWarnSeconds: num(o.cacheWarnSeconds, DEFAULTS.cacheWarnSeconds, 0, 3600),
     toasts: typeof o.toasts === 'boolean' ? o.toasts : DEFAULTS.toasts,
     showCost: cost === 'always' || cost === 'never' ? cost : 'auto',
+    paceMark: typeof o.paceMark === 'boolean' ? o.paceMark : DEFAULTS.paceMark,
     barWidth: Math.round(num(o.barWidth, DEFAULTS.barWidth, 0, 40)),
     barStyle: BAR_STYLES.find(x => x === o.barStyle) ?? DEFAULTS.barStyle,
     refreshSeconds: num(o.refreshSeconds, DEFAULTS.refreshSeconds, 5, 600),
@@ -78,6 +83,7 @@ export function readConfig(o: PluginOptions): Config {
     speedCritical: num(o.speedCritical, DEFAULTS.speedCritical, 0, 10_000),
     costWarn: num(o.costWarn, DEFAULTS.costWarn, 0, 10_000),
     costCritical: num(o.costCritical, DEFAULTS.costCritical, 0, 10_000),
+    costReason: typeof o.costReason === 'boolean' ? o.costReason : DEFAULTS.costReason,
     resetNotify: typeof o.resetNotify === 'boolean' ? o.resetNotify : DEFAULTS.resetNotify,
     language: isLang(o.language) ? o.language : 'auto',
     lang: isLang(o.language) ? o.language : DEFAULTS.lang,
@@ -145,18 +151,60 @@ export function level(percent: number, warn: number, critical: number): Level {
 export const BAR_STYLES = ['block', 'line', 'dots', 'shade'] as const
 export type BarStyle = (typeof BAR_STYLES)[number]
 
-// Filled and empty cells; the empty ones draw grey, as a track.
-const GLYPHS: Record<BarStyle, [string, string]> = {
-  block: ['█', '█'],
-  line: ['━', '━'],
-  dots: ['●', '○'],
-  shade: ['▰', '▱'],
+type Glyphs = { full: string; empty: string; open: string; close: string }
+
+const GLYPHS: Record<BarStyle, Glyphs> = {
+  block: { full: '█', empty: '░', open: '[', close: ']' },
+  line: { full: '━', empty: '━', open: '', close: '' },
+  dots: { full: '●', empty: '○', open: '', close: '' },
+  shade: { full: '▰', empty: '▱', open: '', close: '' },
 }
 
-export function bar(percent: number, width: number, style: BarStyle = 'block'): { filled: string; empty: string } {
-  const n = Math.min(width, Math.max(0, Math.round((percent / 100) * width)))
-  const [full, empty] = GLYPHS[style]
-  return { filled: full.repeat(n), empty: empty.repeat(width - n) }
+/** The line an even use would have reached; as tall as its row, so it joins the blocks. */
+const EVEN_LINE = '│'
+
+export const bracketsOf = (style: BarStyle): Pick<Glyphs, 'open' | 'close'> => GLYPHS[style]
+
+/** Where a limit would be if used evenly: the part of its window gone by, as a percent. */
+export function evenPercent(l: Limit, now: number): number | undefined {
+  const reset = l.resetsAt ? Date.parse(l.resetsAt) : NaN
+  const length = windowMs(l.kind)
+  if (!Number.isFinite(reset) || length === undefined || reset <= now || reset - now > length) return undefined
+  return Math.round((1 - (reset - now) / length) * 100)
+}
+
+/** A run of a bar's cells: used, over (used past the line), empty, or the line itself. */
+export type BarPiece = { text: string; kind: 'used' | 'over' | 'empty' | 'line' }
+
+/**
+ * A bar's pieces in order, brackets left out. Given `even`, the percent an even use would
+ * be at by now, a line stands there between the cells, one column more. Few cells round
+ * much away, so a use and a line that round to the same cell but differ by half a cell or
+ * more are told apart.
+ */
+export function barPieces(percent: number, width: number, style: BarStyle, even?: number): BarPiece[] {
+  if (width <= 0) return []
+  const { full, empty } = GLYPHS[style]
+  const clamp = (cells: number) => Math.min(width, Math.max(0, cells))
+  const cellsOf = (p: number) => clamp(Math.round((p / 100) * width))
+  const n = cellsOf(percent)
+  let at = even === undefined ? n : cellsOf(even)
+  if (even !== undefined && at === n && Math.abs(even - percent) >= 50 / width) at = clamp(at + Math.sign(even - percent))
+  const pieces: BarPiece[] = [
+    { text: full.repeat(Math.min(n, at)), kind: 'used' },
+    { text: empty.repeat(Math.max(0, at - n)), kind: 'empty' },
+    { text: even === undefined ? '' : EVEN_LINE, kind: 'line' },
+    { text: full.repeat(Math.max(0, n - at)), kind: 'over' },
+    { text: empty.repeat(width - Math.max(n, at)), kind: 'empty' },
+  ]
+  return pieces.filter(x => x.text)
+}
+
+/** A bar as plain text, brackets and line included. */
+export function barText(percent: number, width: number, style: BarStyle, even?: number): string {
+  if (width <= 0) return ''
+  const { open, close } = GLYPHS[style]
+  return open + barPieces(percent, width, style, even).map(x => x.text).join('') + close
 }
 
 export function showsCost(s: Snapshot, c: Config): boolean {
@@ -300,6 +348,18 @@ export type Seg = {
   dim?: true
 }
 
+/** Why a turn cost what it did, in words, to follow the cost. */
+export function whyText(w: Why, lang: Lang): string {
+  const t = STRINGS[lang].why
+  const text =
+    w.kind === 'agents' ? t.agents(w.percent)
+    : w.kind === 'cache' ? t.cache[w.cause](tokens(w.tokens))
+    : w.kind === 'context' ? t.context(w.requests, tokens(w.tokens))
+    : w.kind === 'input' ? t.input(tokens(w.tokens))
+    : t.output
+  return t.open + text + t.close
+}
+
 /** Output speed as a colour: yellow under `speedWarn` tokens a second, red under `speedCritical`. */
 export function speedColor(tps: number, c: Pick<Config, 'speedWarn' | 'speedCritical'>): 'success' | 'warning' | 'error' {
   return tps < c.speedCritical ? 'error' : tps < c.speedWarn ? 'warning' : 'success'
@@ -351,6 +411,8 @@ export type Item = {
   note?: string
   forecast?: string
   isSoon?: boolean
+  /** The percent an even use of the window would be at by now. */
+  even?: number
 }
 
 /** A part of the context or the last line; the highest `rank` goes first when space runs short. */
@@ -409,10 +471,10 @@ export function shownNotes(x: Item, f: Pick<Fit, 'notes'>): { forecast?: string;
 }
 
 export function gaugeText(x: Item, f: Fit, style: BarStyle): string {
-  const b = bar(x.percent, f.bar, style)
+  const b = barText(x.percent, f.bar, style, x.even)
   const { forecast, note } = shownNotes(x, f)
   const notes = [forecast, note].filter(Boolean).join(SEP)
-  return `${shownName(x, f)}${f.bar > 0 ? ` ${b.filled}${b.empty}` : ''} ${x.percent}%${notes ? ` ${notes}` : ''}`
+  return `${shownName(x, f)}${b && ` ${b}`} ${x.percent}%${notes ? ` ${notes}` : ''}`
 }
 
 const partsText = (parts: readonly Part[]): string => parts.map(p => p.segs.map(x => x.text).join('')).join(SEP)
@@ -443,6 +505,7 @@ export function fit(l: Layout, room: number): Layout {
     l.fit,
     { ...l.fit, isShort: true },
     { ...l.fit, isShort: true, notes: 'forecast' },
+    { isShort: true, notes: 'forecast', bar: Math.min(l.fit.bar, 5) },
     { isShort: true, notes: 'forecast', bar: 0 },
     { isShort: true, notes: 'none', bar: 0 },
   ]
@@ -494,6 +557,7 @@ export function layout(
       note: reset && t.resetsIn(reset),
       forecast: runOut !== undefined ? t.runsOut(span(runOut, c.lang)) : undefined,
       isSoon: runOut !== undefined && runOut < 3_600_000,
+      even: c.paceMark ? evenPercent(l, s.at) : undefined,
     })
   }
 
@@ -588,7 +652,8 @@ export function details(
   if (limits.length === 0) row(nameOf({ kind: 'five_hour' }, c.lang), D.noLimits)
   for (const l of limits) {
     const when = l.resetsAt ? D.resets(clock(l.resetsAt, D.days), resetSpan(l, s.at, c.lang)) : ''
-    row(nameOf(l, c.lang), `${D.used(l.percent)}${when}`)
+    const even = evenPercent(l, s.at)
+    row(nameOf(l, c.lang), `${D.used(l.percent)}${even === undefined ? '' : D.even(even)}${when}`)
   }
   if (s.cache) {
     const left = s.cache.isWarm && s.cache.expiresAt !== undefined ? s.cache.expiresAt - s.at : 0

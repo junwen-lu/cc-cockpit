@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.13.0 — 2026-12-30
+
+- The end line says why a turn cost much, such as `cost: $1.62 (cache expired, 180k cached again)` or
+  `(subagents 56%)`; from the red threshold also a long context, new input or output. Turn it off
+  with `costReason`.
+- Bars are `[█████░░░]` now, eight cells wide; `barStyle: shade` with `barWidth: 5` brings the old ones back.
+- The `│` on each limit's bar is where an even use until the reset would be by now: filled short of
+  it is room to spare; past it the line turns red and the cells beyond it yellow. `/gauge` gives the figure. Turn it off with `paceMark`.
+- The line under background subagents' last result has its figures again (missing in 0.12.12), and they
+  cover all the time the line gives, the subagents' work included.
+
 ## 0.12.12 — 2026-12-30
 
 - A turn's cost and tokens count from when the turn starts. A message sent while Claude was still
