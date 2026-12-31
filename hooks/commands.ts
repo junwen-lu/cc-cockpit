@@ -7,6 +7,7 @@ import { dayOf, historyText, readHistoryArg } from './history'
 import { isLang, LANGS, nextLang, pickLang, STRINGS, type Lang } from './i18n'
 import { layout, layoutText, nextView } from './layout'
 import { clearHistory, keepHistory, readHistory } from './ledger'
+import { goTo, pickPeer, wayHere, wentText } from './jump'
 import { listPeers, peersText } from './peers'
 import { cfg, configure, LANG_KEY, readAccount, readActivity, readLastTurn, readView, VIEW_KEY, writeLang, writeView } from './state'
 
@@ -50,7 +51,8 @@ export async function registerCommands($: EngineInterface): Promise<void> {
   })
   await $.command.register({
     name: 'gauge-sessions',
-    description: 'List your other Claude Code sessions on this machine: which wait for you, which work, which are idle',
+    description: 'List your other Claude Code sessions on this machine: which wait for you, which work, which are idle; with a number or a name, switch to that one\'s terminal',
+    argumentHint: '[number|name]',
     immediate: true,
   })
 }
@@ -85,9 +87,14 @@ export function answerCommands(on: On): void {
     return answer(historyText(days, want, now, since, cfg.lang))
   })
 
-  on('command.run', { command: 'gauge-sessions' }, async $ => {
+  on('command.run', { command: 'gauge-sessions' }, async ($, e) => {
+    const t = STRINGS[cfg.lang].peers
     const peers = await listPeers($).catch(() => undefined)
-    return answer(peers ? peersText(peers, await $.clock.now(), cfg.lang) : STRINGS[cfg.lang].peers.failed)
+    if (!peers) return answer(t.failed)
+    if (e.args.trim() === '') return answer(peersText(peers, await $.clock.now(), cfg.lang, (await wayHere($)) !== undefined))
+    const to = pickPeer(peers, e.args)
+    if (!to) return answer(t.unknown(e.args.trim()))
+    return answer(wentText(await goTo($, to), to, cfg.lang))
   })
 
   on('command.run', { command: 'gauge-lang' }, async ($, e) => {

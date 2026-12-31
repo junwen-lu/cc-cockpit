@@ -37,7 +37,9 @@ test('the other sessions, as Claude Code lists them', async () => {
   expect(peers.map(p => [p.id, p.doing])).toEqual([
     ['new', 'waiting'], ['asks', 'waiting'], ['old', 'waiting'], ['loop', 'busy'], ['works', 'busy'], ['b3', 'idle'], ['done', 'idle'],
   ])
-  expect(peers[0]).toEqual({ id: 'new', name: 'new', folder: '/code/new', startedAt: NOW - HOUR, doing: 'waiting', waitingFor: 'input needed' })
+  expect(peers[0]).toEqual({ id: 'new', name: 'new', folder: '/code/new', pid: 1, startedAt: NOW - HOUR, doing: 'waiting', waitingFor: 'input needed' })
+  // A background session between two steps has no process, so no terminal to go to.
+  expect(peers[1]?.pid).toBeUndefined()
   expect(peers[1]).toMatchObject({ shortId: 'b1', name: 'two lines [31m', folder: '/home/me' })
   expect(readPeers('[]', 'own')).toEqual([])
   expect(() => readPeers('{}', 'own')).toThrow()

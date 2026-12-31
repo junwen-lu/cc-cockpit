@@ -48,6 +48,8 @@ export type Peer = {
   /** The name it goes by, else its folder's. */
   name: string
   folder: string
+  /** Its process, while it has one; a terminal's is how its terminal is found. */
+  pid?: number
   startedAt: number
   /** `waiting`: for its user, who has to answer before it goes on. `idle`: done, for the next prompt. */
   doing: 'waiting' | 'busy' | 'idle'

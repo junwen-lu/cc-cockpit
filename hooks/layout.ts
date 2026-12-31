@@ -66,8 +66,11 @@ export type Item = {
   even?: number
 }
 
-/** A part of a line; the highest `rank` goes first when space runs short, one with a `short` form to that first. */
-export type Part = { segs: Seg[]; rank: number; short?: Seg[] }
+/**
+ * A part of a line; the highest `rank` goes first when space runs short, one with a `short`
+ * form to that first. `to` is the session a press on it leads to, where there is one.
+ */
+export type Part = { segs: Seg[]; rank: number; short?: Seg[]; to?: string }
 
 /** How much of each gauge the limits line has room for. */
 export type Fit = { isShort: boolean; notes: 'all' | 'forecast' | 'none'; bar: number }
@@ -116,8 +119,8 @@ function keepFitting(parts: readonly Part[], room: number, head: string): Part[]
   const width = () => cells([head, partsText(kept)].filter(Boolean).join(SEP))
   while (kept.length > 0 && width() > room) {
     const worst = kept.reduce((w, p, i) => (p.rank > (kept[w]?.rank ?? -1) ? i : w), 0)
-    const { rank, short } = kept[worst]!
-    if (short) kept[worst] = { segs: short, rank }
+    const { short, ...rest } = kept[worst]!
+    if (short) kept[worst] = { ...rest, segs: short }
     else kept.splice(worst, 1)
   }
   return kept
@@ -183,13 +186,17 @@ function repoParts(r: Repo, lang: Lang): Part[] {
 const NAME_CELLS = 24
 const NAMES_SHOWN = 2
 
-/** The other sessions' line: how many wait for their user, and which, then how many work or are done. */
+/**
+ * The other sessions' line: how many wait for their user, and which, then how many work or
+ * are done. Each part leads to the first of its sessions that has a terminal.
+ */
 function peerParts(peers: readonly Peer[], lang: Lang): Part[] {
   const t = STRINGS[lang].peers
   const parts: Part[] = []
-  const add = (segs: Seg[], rank: number, short?: Seg[]) => {
+  const add = (doing: Peer['doing'], segs: Seg[], rank: number, short?: Seg[]) => {
     const label: Seg[] = parts.length === 0 ? [{ text: `${t.label} `, dim: true }] : []
-    parts.push({ segs: [...label, ...segs], rank, ...(short && { short: [...label, ...short] }) })
+    const to = peers.find(p => p.doing === doing && p.pid !== undefined)?.id
+    parts.push({ segs: [...label, ...segs], rank, ...(short && { short: [...label, ...short] }), ...(to !== undefined && { to }) })
   }
   const waiting = peers.filter(p => p.doing === 'waiting')
   if (waiting.length > 0) {
@@ -197,12 +204,12 @@ function peerParts(peers: readonly Peer[], lang: Lang): Part[] {
     const who = t.who(waiting.length > NAMES_SHOWN ? [...names, '…'] : names)
     const reason = waiting.length === 1 ? (t.reasons[waiting[0]?.waitingFor ?? ''] ?? '') : ''
     const count = t.waiting(waiting.length)
-    add([{ text: count + who + reason, color: 'warning' }], 0, [{ text: count, color: 'warning' }])
+    add('waiting', [{ text: count + who + reason, color: 'warning' }], 0, [{ text: count, color: 'warning' }])
   }
   const busy = peers.filter(p => p.doing === 'busy').length
-  if (busy > 0) add([{ text: t.busy(busy), dim: true }], 1)
+  if (busy > 0) add('busy', [{ text: t.busy(busy), dim: true }], 1)
   const idle = peers.filter(p => p.doing === 'idle').length
-  if (idle > 0) add([{ text: t.idle(idle), dim: true }], 2)
+  if (idle > 0) add('idle', [{ text: t.idle(idle), dim: true }], 2)
   return parts
 }
 

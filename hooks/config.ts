@@ -22,6 +22,8 @@ export type Config = {
   showRepo: boolean
   /** Show what the other sessions are doing, and warn when one starts waiting. */
   showOtherSessions: boolean
+  /** The command that brings another session's terminal forward; empty for the ways known here. */
+  jumpCommand: string
   showSession: boolean
   showLastTurn: boolean
   turnFooter: boolean
@@ -52,6 +54,7 @@ export const DEFAULTS: Config = {
   refreshSeconds: 30,
   showRepo: true,
   showOtherSessions: true,
+  jumpCommand: '',
   showSession: true,
   showLastTurn: true,
   turnFooter: true,
@@ -87,6 +90,7 @@ export function readConfig(o: PluginOptions): Config {
     refreshSeconds: num(o.refreshSeconds, DEFAULTS.refreshSeconds, 5, 600),
     showRepo: typeof o.showRepo === 'boolean' ? o.showRepo : DEFAULTS.showRepo,
     showOtherSessions: typeof o.showOtherSessions === 'boolean' ? o.showOtherSessions : DEFAULTS.showOtherSessions,
+    jumpCommand: typeof o.jumpCommand === 'string' ? o.jumpCommand.trim() : DEFAULTS.jumpCommand,
     showSession: typeof o.showSession === 'boolean' ? o.showSession : DEFAULTS.showSession,
     showLastTurn: typeof o.showLastTurn === 'boolean' ? o.showLastTurn : DEFAULTS.showLastTurn,
     turnFooter: typeof o.turnFooter === 'boolean' ? o.turnFooter : DEFAULTS.turnFooter,

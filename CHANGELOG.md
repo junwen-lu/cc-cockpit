@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.18.0 — 2026-12-31
+
+- Switch to another session from this one: `/gauge-sessions 1`, or a part of its name, brings its terminal
+  forward, and in the fullscreen view so does a click on its part of the other sessions' line. In iTerm2 its
+  tab is selected, in tmux its pane; for any other terminal, set `jumpCommand` to a command that switches.
+  Where there is no way the line stays plain text. Nothing is typed into the other session, and nothing of it
+  is read.
+
 ## 0.17.1 — 2026-12-31
 
 - A session's age is rounded down. It was rounded up: a session open for 61 seconds read `2m`, and one open

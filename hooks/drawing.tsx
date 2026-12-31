@@ -3,6 +3,7 @@ import type { On } from 'claude-code'
 
 import { readPace } from './gauge'
 import { STRINGS } from './i18n'
+import { goTo, wayHere, wentText } from './jump'
 import { barPieces, COLOR, layout, shownName, shownNotes, type Fit, type Item, type Part } from './layout'
 import { drawReply, speedUnder, waitForAgents } from './speed'
 import { cfg, readAccount, readActivity, readLang, readLastTurn, readSnap, readView } from './state'
@@ -102,10 +103,11 @@ export function draw(on: On): void {
     const hint = await next(e)
     const s = await readSnap($)
     if (!s) return hint
-    const { Box, Text } = $.ui.resolve(e)
+    const { Box, Button, Text } = $.ui.resolve(e)
+    const lang = await readLang($)
     const l = layout(
       s,
-      { ...cfg, lang: await readLang($) },
+      { ...cfg, lang },
       await readAccount($),
       await readActivity($),
       await readLastTurn($),
@@ -160,6 +162,27 @@ export function draw(on: On): void {
         </Text>
       ))
 
+    // A part of the other sessions' line leads to one of them, where a press is heard (the
+    // fullscreen terminal) and this terminal can be told to show it.
+    const canGo = l.peers.some(p => p.to) && e.surface === 'terminal' && e.viewport?.isFullscreen === true && (await wayHere($)) !== undefined
+    const go = async (id: string) => {
+      const to = (await readActivity($)).peers?.find(p => p.id === id)
+      const went = to ? await goTo($, to) : undefined
+      if (to && went && !went.isThere) await $.ui.toast(wentText(went, to, lang))
+    }
+    const peers = l.peers.flatMap((part, i) => {
+      const segs = part.segs.map(seg => (seg.color ? <Text color={seg.color}>{seg.text}</Text> : <Text dimColor={seg.dim}>{seg.text}</Text>))
+      const to = canGo ? part.to : undefined
+      const drawn = to ? (
+        <Button key={`go:${to}`} plain hover={{ scope: `go:${to}`, underline: true }} onPress={() => go(to)}>
+          {segs}
+        </Button>
+      ) : (
+        <Text>{segs}</Text>
+      )
+      return i > 0 ? [<Text dimColor>{SEP}</Text>, drawn] : [drawn]
+    })
+
     return (
       <Box flexDirection="column">
         {hint}
@@ -176,7 +199,7 @@ export function draw(on: On): void {
           </Box>
         )}
         {l.other.length > 0 && <Box flexWrap="wrap">{parts(l.other, false)}</Box>}
-        {l.peers.length > 0 && <Box flexWrap="wrap">{parts(l.peers, false)}</Box>}
+        {l.peers.length > 0 && <Box flexWrap="wrap">{peers}</Box>}
       </Box>
     )
   })

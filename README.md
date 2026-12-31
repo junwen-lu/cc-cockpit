@@ -52,7 +52,8 @@ In Chinese (by default it follows Claude Code's own language; switch any time wi
   name, and for a single one what it waits for: a permission, a question), how many are working, and how
   many are idle, done and ready for your next prompt. Sessions in other terminals count, and background ones
   (`claude --bg`), which can wait for you with no window open. It is read after each turn and every
-  `refreshSeconds`. Turn it off with `showOtherSessions`.
+  `refreshSeconds`. Turn it off with `showOtherSessions`. In the fullscreen view a click on a part of the line
+  [switches to a session](#switching-to-another-session) it counts.
 
 Everything is grey except the bars, the model and the changed lines, and any other figure only turns colour when it needs attention.
 `/gauge` has the rest: context by category, auto-compaction distance, the model, tool calls,
@@ -169,6 +170,24 @@ working                         Add search   api   open for 2h10m
 `claude attach 7c5dcf5d`, in another terminal, opens a background session; `claude rm 7c5dcf5d` takes it off
 the list and keeps its conversation.
 
+### Switching to another session
+
+`/gauge-sessions 1`, or `/gauge-sessions login`, brings that session's terminal forward: the list numbers the
+sessions when this one can. In Claude Code's fullscreen view a click on the line under the prompt does the
+same, for the first session of the part you click: one that waits, works or is idle.
+
+No program can tell every terminal to show another tab, so this works where the terminal has a way:
+
+- **iTerm2**: the session's tab is selected, in its window. macOS may ask once whether to allow it.
+- **tmux**: the session's pane is selected, in its window, when this session runs in the same tmux.
+- **Any other**: set `jumpCommand` to a command that switches, with `{tty}` for the session's terminal device
+  (`/dev/ttys003`), `{pid}` for its process and `{id}` for its session id. No shell reads it; to have one,
+  name it: `sh -c 'my-switch "$1"' _ {tty}`. If you write one for your terminal, please
+  [open an issue](https://github.com/junwen-lu/cc-cockpit/issues) so that it can be built in.
+
+Where there is no way the line is plain text, and `/gauge-sessions 1` says so. A background session has no
+terminal: `claude attach` opens it. Nothing is typed into the other session, and nothing of it is read.
+
 ## Where the figures come from
 
 Context, the 5-hour and 7-day windows, the cache and the cost come from Claude Code itself
@@ -228,6 +247,7 @@ Set these in `/config` (or when installing):
 | `history` | true | keep each day's cost and tokens for `/gauge-history`, on this machine only |
 | `showRepo` | true | the repository, its branch, uncommitted changes and unpushed commits |
 | `showOtherSessions` | true | what your other sessions are doing, and a warning when one starts waiting for you |
+| `jumpCommand` | | the command that [switches to another session](#switching-to-another-session); empty in iTerm2 and tmux, which need none |
 | `showSession` | true | the session line |
 | `showLastTurn` | true | what the last turn added and took |
 | `turnFooter` | true | cost, output speed, tokens and a ⧉ copy button on each turn's end line |

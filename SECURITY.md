@@ -28,9 +28,15 @@ Fixes go into the latest version only, so please check that it still happens the
 - **Your other sessions.** Their names, folders and what they are doing, asked of Claude Code with its own
   `claude agents --json`, never their content, and only shown: not stored, not sent. Set `showOtherSessions` to
   `false` and it is asked only when you type `/gauge-sessions`.
+- **Your terminal, when you switch to another session.** Only when you click a session on the other sessions'
+  line or type `/gauge-sessions` with its number or name: the plugin asks `ps` for the terminal device of that
+  session's process, then tells iTerm2 (with the system's `osascript`) or tmux to select the tab or pane on it,
+  or runs the command you set as `jumpCommand`. No shell reads that command, and only the device, the process
+  number and the session id are filled into it. Nothing is typed into the other session, and nothing of it is read.
 
 The code for this is `readToken` and `fetchAccount` in [hooks/endpoint.ts](hooks/endpoint.ts) and
-[hooks/account.ts](hooks/account.ts). Anything that breaks one of these points is a security problem.
+[hooks/account.ts](hooks/account.ts), and `goTo` in [hooks/jump.ts](hooks/jump.ts). Anything that breaks one of
+these points is a security problem.
 
 ---
 
@@ -52,5 +58,8 @@ The code for this is `readToken` and `fetchAccount` in [hooks/endpoint.ts](hooks
 - **代码仓库**：通过 Claude Code 读取仓库名、分支，以及未提交和未推送的数量，只用来显示，不保存也不发送。
 - **其他会话**：通过 Claude Code 自带的 `claude agents --json` 读取它们的名字、文件夹和状态，不读取对话内容，只用来显示，不保存也不发送。
   把 `showOtherSessions` 设为 `false` 后，只有输入 `/gauge-sessions` 时才读取。
+- **切到另一个会话时会操作你的终端**：只在你点了"其他会话"那一行，或输入 `/gauge-sessions` 加编号或名字时才发生。插件用 `ps`
+  查出那个会话的进程所在的终端设备，然后让 iTerm2（通过系统的 `osascript`）或 tmux 选中对应的标签页或窗格，或者运行你在
+  `jumpCommand` 里设的命令。这条命令不经过 shell，填进去的只有终端设备、进程号和会话编号。不会往那个会话里输入任何东西，也不读取它的内容。
 
 违反以上任何一条，都算安全问题。

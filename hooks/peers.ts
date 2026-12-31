@@ -39,6 +39,7 @@ export function readPeers(text: string, own: string): Peer[] {
       ...(shortId && { shortId }),
       name: oneLine(x.name) || (projectNames([folder]).get(folder) ?? id),
       folder,
+      ...(typeof x.pid === 'number' && Number.isInteger(x.pid) && x.pid > 0 && { pid: x.pid }),
       startedAt: typeof x.startedAt === 'number' ? x.startedAt : 0,
       doing,
       ...(doing === 'waiting' && typeof x.waitingFor === 'string' && { waitingFor: x.waitingFor }),
@@ -79,17 +80,19 @@ export async function followPeers($: EngineInterface): Promise<void> {
   }
 }
 
-/** The `/gauge-sessions` report. */
-export function peersText(peers: readonly Peer[], now: number, lang: Lang): string {
+/** The `/gauge-sessions` report; where this session can go to another, each with the number that names it. */
+export function peersText(peers: readonly Peer[], now: number, lang: Lang, canGo = false): string {
   const t = STRINGS[lang].peers
   if (peers.length === 0) return t.none
   const folders = projectNames([...new Set(peers.map(p => p.folder))])
-  const rows = peers.map(p => [
+  const rows = peers.map((p, i) => [
+    ...(canGo ? [String(i + 1)] : []),
     t.doing[p.doing] + (t.reasons[p.waitingFor ?? ''] ?? ''),
     cut(p.name, 40),
     folders.get(p.folder) ?? '',
     p.startedAt > 0 ? t.open(elapsed(now - p.startedAt, lang)) : '',
     p.shortId ? t.background(p.shortId) : '',
   ])
-  return [t.title, '```', ...table(rows), '```', ...(peers.some(p => p.shortId) ? ['', t.howTo] : [])].join('\n')
+  const notes = [...(canGo ? [t.howToGo] : []), ...(peers.some(p => p.shortId) ? [t.howTo] : [])]
+  return [t.title, '```', ...table(rows, canGo ? [0] : []), '```', ...notes.flatMap(x => ['', x])].join('\n')
 }
