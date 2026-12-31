@@ -2,7 +2,7 @@ import type { Account, Activity, Pace, Peer, Repo, Snapshot, Turn, View } from '
 import type { BarStyle, Config } from './config'
 import { allLimits, hitRate, level, nameOf, resetSpan, type Level } from './figures'
 import { evenPercent, runsOutIn } from './forecast'
-import { span, spent, STRINGS, type Lang } from './i18n'
+import { elapsed, span, spent, STRINGS, type Lang } from './i18n'
 import { cells, costText, cut, GAP, modelSegs, SEP, signed, tokens, type Seg } from './text'
 
 type Glyphs = { full: string; spare: string; empty: string }
@@ -149,10 +149,11 @@ export function fit(l: Layout, room: number): Layout {
   return out
 }
 
-export function showsCost(s: Snapshot, c: Config): boolean {
+export function showsCost(s: Snapshot, c: Config, a?: Account | null): boolean {
   if (s.usd === undefined || c.showCost === 'never') return false
-  // Nothing spent, or the limits not read yet: a figure would only flash by.
-  return c.showCost === 'always' || (s.limits.length === 0 && s.usd > 0)
+  // Nothing spent: a figure would only flash by. Limits, the account's until Claude Code
+  // reports its own, are a subscription's.
+  return c.showCost === 'always' || (allLimits(s, a).length === 0 && s.usd > 0)
 }
 
 const hitColor = (pct: number): Seg['color'] => (pct >= 80 ? 'success' : pct >= 50 ? 'warning' : 'error')
@@ -289,7 +290,7 @@ export function layout(
     if (c.showSession) {
       // Seconds would stand still between two refreshes.
       const age = s.at - s.startedAt
-      other.push({ segs: [{ text: `${t.session} ${age < 60_000 ? t.justStarted : span(age, c.lang)}`, dim: true }], rank: 3 })
+      other.push({ segs: [{ text: `${t.session} ${age < 60_000 ? t.justStarted : elapsed(age, c.lang)}`, dim: true }], rank: 3 })
       if (act && act.turns > 0) other.push({ segs: [{ text: t.turns(act.turns), dim: true }], rank: 5 })
       if (act && act.agents > 0) other.push({ segs: [{ text: t.agents(act.agents), color: 'warning' }], rank: 1 })
       const hit = act ? hitRate(act.input) : undefined
@@ -304,7 +305,7 @@ export function layout(
         }
         other.push({ segs, rank: hit < 80 || (left > 0 && left <= 5 * 60_000) ? 1 : 4 })
       }
-      if (showsCost(s, c)) other.push({ segs: [{ text: costText(s), dim: true }], rank: 2 })
+      if (showsCost(s, c, a)) other.push({ segs: [{ text: costText(s), dim: true }], rank: 2 })
     }
     if (c.showLastTurn && turn) other.push({ segs: [{ text: `${t.lastTurn} ${spent(turn.durationMs, c.lang)}`, dim: true }], rank: 6 })
   }

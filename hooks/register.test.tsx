@@ -51,6 +51,11 @@ test('details lists context categories, limits, cache and cost', async () => {
   expect(text).toContain('**5-hour**: 83% used')
   expect(text).toContain('warm, expires in 47m (TTL 1h); last miss: ttl_expired_5m')
   expect(text).toContain('not billed')
+  // Before Claude Code reports its limits, those the account has say it is a subscription.
+  const early = snapshot({ ...sub, rateLimits: [] }, NOW, NOW)
+  const account = { at: NOW, models: [], windows: [{ kind: 'five_hour', percent: 83 }] }
+  expect(details(early, DEFAULTS, [], undefined, account)).toContain('~$3.20 (estimate; usage inside a subscription is not billed)')
+  expect(details(early, DEFAULTS, [], undefined)).toContain('~$3.20 (estimate, not your bill)')
 })
 
 test('layout: context, limits and the rest, a line each, in Chinese and English', async () => {

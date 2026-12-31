@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.17.1 — 2026-12-31
+
+- A session's age is rounded down. It was rounded up: a session open for 61 seconds read `2m`, and one open
+  for 3h01m read `4h`. The same for the ages `/gauge-sessions` lists.
+- On a subscription, a session that has a cost before Claude Code reports its limits, such as a resumed one,
+  no longer shows that cost until the first reply, nor does `/gauge` call it billed per token, once the
+  account's limits are known.
+
 ## 0.17.0 — 2026-12-30
 
 - While you have other Claude Code sessions on this machine, a last line shows what they are doing: how many

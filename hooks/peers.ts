@@ -2,7 +2,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { Peer } from '../types'
 import { projectNames } from './history'
-import { span, STRINGS, type Lang } from './i18n'
+import { elapsed, STRINGS, type Lang } from './i18n'
 import { cfg, readActivity, updateActivity } from './state'
 import { cut, table } from './text'
 
@@ -88,7 +88,7 @@ export function peersText(peers: readonly Peer[], now: number, lang: Lang): stri
     t.doing[p.doing] + (t.reasons[p.waitingFor ?? ''] ?? ''),
     cut(p.name, 40),
     folders.get(p.folder) ?? '',
-    p.startedAt > 0 ? t.open(span(now - p.startedAt, lang)) : '',
+    p.startedAt > 0 ? t.open(elapsed(now - p.startedAt, lang)) : '',
     p.shortId ? t.background(p.shortId) : '',
   ])
   return [t.title, '```', ...table(rows), '```', ...(peers.some(p => p.shortId) ? ['', t.howTo] : [])].join('\n')

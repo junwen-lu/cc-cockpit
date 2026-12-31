@@ -59,6 +59,6 @@ export function details(
     const ctx = turn.ctxDelta !== undefined ? D.lastCtx(signed(turn.ctxDelta)) : ''
     row(D.last, D.lastLine(spent(turn.durationMs, c.lang), turn.tools, ctx, tok))
   }
-  if (s.usd !== undefined) row(D.cost, `${costText(s)}${s.limits.length > 0 ? D.costSub : D.costApi}`)
+  if (s.usd !== undefined) row(D.cost, `${costText(s)}${limits.length > 0 ? D.costSub : D.costApi}`)
   return lines.join('\n')
 }

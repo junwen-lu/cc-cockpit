@@ -340,6 +340,13 @@ export function span(ms: number, lang: Lang): string {
   return STRINGS[lang].span(p.d === 0 && p.h >= 3 ? { ...p, h: p.h + (p.m > 0 ? 1 : 0), m: 0 } : p)
 }
 
+/** A time gone by, coarse as `span` is, and rounded down: nothing is shown older than it is. */
+export function elapsed(ms: number, lang: Lang): string {
+  const p = parts(ms >= 60_000 ? Math.floor(ms / 60_000) * 60_000 : ms)
+  // From three hours on, the whole hours.
+  return STRINGS[lang].span(p.d === 0 && p.h >= 3 ? { ...p, m: 0 } : p)
+}
+
 /** A length of time already spent, precise: "2m24s", "45s", "1h03m" / "2分24秒", "45秒", "1小时3分". */
 export function spent(ms: number, lang: Lang): string {
   const { d, h, m, s } = parts(ms)

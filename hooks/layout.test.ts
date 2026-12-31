@@ -118,6 +118,31 @@ test('the cost shows when billed by the token, or when asked for', async () => {
   // On the session line, with a mark when a model's price is not known.
   const s = snapshot({ ...noReading, cost: { usd: 3.456, hasUnknownPrice: true } }, NOW, NOW - 10 * 60_000)
   expect(layoutText(layout(s, DEFAULTS, null, idle, null))).toEqual(['Session 10m · ~$3.46?'])
+  // A resumed session has a cost before Claude Code reports its limits: those the account has say it is a subscription.
+  const windows = { at: NOW, models: [], windows: [{ kind: 'five_hour', percent: 10, resetsAt: '2026-12-30T12:00:00Z' }] }
+  const models = { at: NOW, models: [{ kind: 'model:fable', label: 'Fable', percent: 10 }], windows: [] }
+  expect([windows, models, { at: NOW, models: [], windows: [] }, null].map(a => showsCost(s, DEFAULTS, a))).toEqual([false, false, true, true])
+  expect(layoutText(layout(s, DEFAULTS, windows, idle, null))).toEqual(['5-hour █▒▒▒▒░░░ 10%', 'Session 10m'])
+  expect(showsCost(s, { ...DEFAULTS, showCost: 'always' }, windows)).toBe(true)
+})
+
+test("a session's age is rounded down: it is never shown older than it is", async () => {
+  const M = 60_000
+  const aged = (ms: number, lang: Config['lang'] = 'en') =>
+    layoutText(layout(snapshot(noReading, NOW, NOW - ms), { ...DEFAULTS, lang }, null, idle, null))[0]
+  expect([59_000, M, M + 1000, 10 * M + 59_000].map(ms => aged(ms))).toEqual([
+    'Session just started', 'Session 1m', 'Session 1m', 'Session 10m',
+  ])
+  // From three hours on, the whole hours gone by.
+  expect([2 * H + 59 * M, 3 * H + M, 3 * H + 59 * M, 26 * H + 30 * M].map(ms => aged(ms))).toEqual([
+    'Session 2h59m', 'Session 3h', 'Session 3h', 'Session 1d2h',
+  ])
+  expect(aged(3 * H + M, 'zh')).toBe('会话 3小时')
+  // What is to come is rounded up still: a cache with 46m01s left is not gone in 46m.
+  const s = snapshot({ ...noReading, promptCache: { isWarm: true, ttl: '1h', expiresAt: NOW + 46 * M + 1000 } }, NOW, NOW - 10 * M - 1000)
+  expect(layoutText(layout(s, DEFAULTS, null, { ...idle, input: { fresh: 1, cacheRead: 99, cacheWrite: 0 } }, null))).toEqual([
+    'Session 10m · cache hits 99% (47m left)',
+  ])
 })
 
 test('a limit: its name, and the reset time it earns', async () => {

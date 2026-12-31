@@ -86,6 +86,9 @@ test('/gauge-sessions: each one, and how to open one in the background', async (
   ])
   expect(peersText([peer('web', 'idle')], NOW, 'zh')).toBe('**其他 Claude 会话**\n```\n空闲  web  web  已开 1小时\n```')
   expect(peersText([], NOW, 'zh')).toBe('本机没有其他会话。')
+  // An age is rounded down: open a minute past three hours is not open for four.
+  expect(peersText([{ ...peer('web', 'idle'), startedAt: NOW - 3 * HOUR - 60_000 }], NOW, 'en')).toContain('open for 3h\n')
+  expect(peersText([{ ...peer('web', 'idle'), startedAt: NOW - 61_000 }], NOW, 'en')).toContain('open for 1m\n')
 })
 
 type Ran = { exitCode: number; stdout: string }
