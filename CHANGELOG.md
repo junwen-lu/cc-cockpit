@@ -7,6 +7,9 @@
   tab is selected, in tmux its pane; for any other terminal, set `jumpCommand` to a command that switches.
   Where there is no way the line stays plain text. Nothing is typed into the other session, and nothing of it
   is read.
+- The copy button on a turn's end line is easier to see and to hit: it reads `⧉ copy`, not `⧉` alone, and sits
+  after a ` · ` like the other parts. Once copied it reads a green `✓ copied` for two seconds, then is the
+  button again; the toast that said the same is gone.
 
 ## 0.17.1 — 2026-12-31
 

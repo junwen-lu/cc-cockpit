@@ -7,8 +7,14 @@ test("a turn's end line shows its cost and copies its answer", async ($, on) => 
   let usd = 1.2
   const copied: string[] = []
   const toasts: string[] = []
+  // Timers wait until the test lets them run.
+  let runTimers = () => {}
+  const held = new Promise<void>(done => (runTimers = done))
   on('clock.now', () => ({ value: NOW }))
-  on('clock.after', () => ({ value: undefined }))
+  on('clock.after', async () => {
+    await held
+    return { value: undefined }
+  })
   on('session.usage', () => ({
     value: { context: { window: 400_000, tokens: 100_000, percent: 25 }, rateLimits: [], cost: { usd }, startedAt: NOW },
   }))
@@ -53,10 +59,17 @@ test("a turn's end line shows its cost and copies its answer", async ($, on) => 
     props: { word: 'Baked', durationMs: 8000 },
     viewport: { columns: 120, rows: 40, isFullscreen: true },
   })
+  const button = async () => JSON.stringify(await full.find({ type: 'Button' }))
+  expect(await button()).toContain('⧉ copy')
   await full.press({ key: 'copy:line-1' })
   expect(copied).toEqual(['the answer'])
-  expect(toasts).toContain("Copied this turn's answer")
-  expect(JSON.stringify(await full.find({ type: 'Button' }))).toContain('✓ copied')
+  // The line says it was copied, with no toast, and a moment later offers to copy again.
+  expect(toasts).toEqual([])
+  expect(await button()).toContain('✓ copied')
+  expect(await button()).toContain('success')
+  runTimers()
+  for (let i = 0; i < 50 && !(await button()).includes('⧉ copy'); i++) await Promise.resolve()
+  expect(await button()).toContain('⧉ copy')
   await full.unmount()
 
   // A line for a turn it never saw is left as it was.

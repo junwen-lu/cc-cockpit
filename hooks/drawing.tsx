@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { On } from 'claude-code'
+import type { On, Timer } from 'claude-code'
 
 import { readPace } from './gauge'
 import { STRINGS } from './i18n'
@@ -12,6 +12,9 @@ import { isRunning, turnOf } from './turns'
 
 /** The end line whose answer was last copied, drawn as copied. */
 const copiedLine = atom({ plugin: 'cc-cockpit', key: 'copied' } as const, null as string | null)
+/** How long a line reads as copied before its button is back. */
+const COPIED_MS = 2000
+let copiedTimer: Timer | undefined
 
 /** What the mod draws: a line under each turn's end line and each reply, and the gauges under the prompt. */
 export function draw(on: On): void {
@@ -35,7 +38,7 @@ export function draw(on: On): void {
       ran ? (turn.isAverage ? t.average : '') + ran.text : '',
       turn.used ? `↑in ${tokens(turn.used.input)} ↓out ${tokens(turn.used.output)}` : '',
     ].filter(Boolean)
-    const taken = cells(rest.join(SEP) + words + (answer ? `     ${t.copiedMark}` : '')) + 2
+    const taken = cells([...rest, answer ? t.copiedMark : ''].filter(Boolean).join(SEP) + words) + 2
     const why = taken <= (e.viewport?.columns ?? Infinity) ? words : ''
     const { Box, Button, Text } = $.ui.resolve(e)
     // A click reaches a Button only in the fullscreen terminal; on the main
@@ -58,21 +61,26 @@ export function draw(on: On): void {
               {usd !== undefined || ran ? SEP : ''}↑in {tokens(turn.used.input)} ↓out {tokens(turn.used.output)}
             </Text>
           )}
-          {(usd !== undefined || ran || turn.used) && answer && <Text>{'     '}</Text>}
+          {rest.length > 0 && answer && <Text dimColor>{SEP}</Text>}
           {answer && isClickable && (
             <Button
               key={`copy:${id}`}
               plain
-              dimColor
+              dimColor={!isCopied}
               label={isCopied ? t.copiedMark : t.copy}
               onPress={async press => {
                 const done = await $.ui.copy({ text: answer, surface: press.surface })
-                if (done.isCopied) await update($, copiedLine, () => id)
-                await $.ui.toast(done.isCopied ? t.copied : t.copyFailed(done.reason))
+                if (!done.isCopied) return void (await $.ui.toast(t.copyFailed(done.reason)))
+                // The mark on the line says it; after a moment the button is back, to copy again.
+                await update($, copiedLine, () => id)
+                copiedTimer?.cancel()
+                copiedTimer = $.clock.after(COPIED_MS, () => void update($, copiedLine, at => (at === id ? null : at)).catch(() => undefined))
               }}
-            />
+            >
+              {isCopied ? <Text color="success">{t.copiedMark}</Text> : t.copy}
+            </Button>
           )}
-          {answer && !isClickable && <Text dimColor>{t.copy} /copy</Text>}
+          {answer && !isClickable && <Text dimColor>{t.copyHint}</Text>}
         </Box>
       </Box>
     )

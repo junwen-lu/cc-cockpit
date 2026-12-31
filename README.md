@@ -76,7 +76,7 @@ Under each turn's end line, what the turn cost, its output speed, the tokens it 
 
 ```
 ✻ Baked for 1m 8s
-  cost: $0.42 · avg 98 tok/s · ↑in 9.1k ↓out 5.3k     ⧉
+  cost: $0.42 · avg 98 tok/s · ↑in 9.1k ↓out 5.3k · ⧉ copy
 ```
 
 - **Speed**: the turn's output tokens over its requests' time, the wait for the first token
@@ -90,9 +90,10 @@ Under each turn's end line, what the turn cost, its output speed, the tokens it 
 - **Each reply** in a turn has its own speed on the line under it, that of the request that wrote
   it. Requests that only call tools have no text to put it under, and a turn with a
   single reply shows its speed on the end line only. Turn it off with `replySpeed`.
-- **Copy**: in the fullscreen terminal, click **⧉** to put that turn's answer on the
-  clipboard; it turns into `✓ copied`. On the main screen clicks do not reach it, so the line
-  reads `⧉ /copy`: Claude Code's own `/copy` copies the latest answer.
+- **Copy**: in the fullscreen terminal, click **⧉ copy** to put that turn's answer on the
+  clipboard; it reads a green `✓ copied` for two seconds, then is the button again. On the main
+  screen clicks do not reach it, so the line reads `⧉ /copy`: Claude Code's own `/copy` copies
+  the latest answer.
 - **Cost**: the session cost's growth over the turn, an estimate on a subscription. Green
   under $0.50, yellow under $2, red from there (`costWarn`, `costCritical`). Hidden when `showCost` is `never`.
 - **Why it cost that**: after a cost that is not green, what most of it went to:
@@ -250,7 +251,7 @@ Set these in `/config` (or when installing):
 | `jumpCommand` | | the command that [switches to another session](#switching-to-another-session); empty in iTerm2 and tmux, which need none |
 | `showSession` | true | the session line |
 | `showLastTurn` | true | what the last turn added and took |
-| `turnFooter` | true | cost, output speed, tokens and a ⧉ copy button on each turn's end line |
+| `turnFooter` | true | cost, output speed, tokens and a `⧉ copy` button on each turn's end line |
 | `replySpeed` | true | the output speed under each reply |
 
 ## Install
