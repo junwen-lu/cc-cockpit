@@ -3,7 +3,7 @@
   "owner": {
     "name": "junwen-lu"
   },
-  "description": "Claude Code usage gauges under the prompt: context window, 5-hour, weekly and per-model limits, with forecasts and reminders.",
+  "description": "Claude Code usage under the prompt: context window, 5-hour, weekly and per-model limits with forecasts and reminders, the repository and branch, your other sessions, and each turn's cost and speed.",
   "plugins": [
     {
       "name": "cc-cockpit",
