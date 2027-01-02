@@ -5,7 +5,7 @@ import type { Peer } from '../types'
 import { DEFAULTS, type Config } from './config'
 import { snapshot } from './figures'
 import { layout, layoutText } from './layout'
-import { peersText, readPeers } from './peers'
+import { isLeftBehind, peersText, readPeers } from './peers'
 import { cells, cut } from './text'
 
 const NOW = Date.parse('2026-12-30T10:00:00Z')
@@ -186,6 +186,35 @@ test('sessions that cannot be listed leave no line, and no warning when they can
     await until(async () => (await drawn($)).includes('Other sessions'))
   }
   expect(await drawn($)).toContain('1 waiting for you')
+  expect(toasts).toEqual([])
+})
+
+test('a session left behind: no process, not at work, started over a week ago', async () => {
+  const DAY = 24 * HOUR
+  const old: Peer = { ...peer('hud', 'waiting'), startedAt: NOW - 90 * DAY }
+  expect(isLeftBehind(old, NOW)).toBe(true)
+  expect(isLeftBehind({ ...old, doing: 'idle' }, NOW)).toBe(true)
+  // Between two steps of its work, or opened again.
+  expect(isLeftBehind({ ...old, doing: 'busy' }, NOW)).toBe(false)
+  expect(isLeftBehind({ ...old, pid: 1 }, NOW)).toBe(false)
+  expect(isLeftBehind({ ...old, startedAt: NOW - 7 * DAY }, NOW)).toBe(false)
+  expect(isLeftBehind({ ...old, startedAt: 0 }, NOW)).toBe(false)
+})
+
+test('one left behind is not under the prompt, but /gauge-sessions lists it', async ($, on) => {
+  const left = { id: 'bf18ee75', sessionId: 'hud', cwd: '/home/me', kind: 'background', startedAt: NOW - 90 * 24 * HOUR, name: 'hud work', state: 'blocked' }
+  let list = ok(left, listed('a', waits))
+  const { toasts } = among(on, () => list)
+  await start($)
+  await until(async () => (await drawn($)).includes('a work'))
+  expect(await drawn($)).toContain('1 waiting for you: a work (a permission)')
+  list = ok(left)
+  await endTurn($)
+  await until(async () => !(await drawn($)).includes('Other sessions'))
+  expect(await drawn($)).not.toContain('Other sessions')
+  const ran = await $.command.run({ command: 'gauge-sessions', args: '' } as never)
+  expect(ran.text).toContain('hud work')
+  expect(ran.text).toContain('claude rm')
   expect(toasts).toEqual([])
 })
 

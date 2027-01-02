@@ -10,6 +10,8 @@
 - The copy button on a turn's end line is easier to see and to hit: it reads `⧉ copy`, not `⧉` alone, and sits
   after a ` · ` like the other parts. Once copied it reads a green `✓ copied` for two seconds, then is the
   button again; the toast that said the same is gone.
+- A background session left behind no longer shows as waiting for you for ever: one with no process, not at work
+  and started over a week ago is only in `/gauge-sessions`, where `claude rm <id>` is given to take it off.
 
 ## 0.17.1 — 2026-12-31
 

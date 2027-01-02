@@ -48,6 +48,18 @@ export function readPeers(text: string, own: string): Peer[] {
   return peers.sort((a, b) => ORDER[a.doing] - ORDER[b.doing] || b.startedAt - a.startedAt)
 }
 
+/** How long after its start a session with no process still counts under the prompt. */
+const LEFT_AFTER_MS = 7 * 86_400_000
+
+/**
+ * Whether a session was left behind: its process is gone, it is not at work, and it started
+ * over a week ago. Claude Code keeps one in the background as it last was, so one that asked
+ * something months ago would be waiting for ever. Its start is all the list tells of its age.
+ */
+export function isLeftBehind(p: Peer, now: number): boolean {
+  return p.pid === undefined && p.doing !== 'busy' && p.startedAt > 0 && now - p.startedAt > LEFT_AFTER_MS
+}
+
 /** The other sessions, as Claude Code's own command lists them; rejects when it is not on the PATH. */
 export async function listPeers($: EngineInterface): Promise<Peer[]> {
   const ran = await $.process.run(['claude', 'agents', '--json'], { timeoutMs: 10_000 })
@@ -59,14 +71,15 @@ let isListing = false
 /** Those waiting at the last reading; undefined before the first, which has no news. */
 let waiting: ReadonlySet<string> | undefined
 
-/** Lists the other sessions again, and warns of one that has started to wait. */
+/** Lists the other sessions again, but for those left behind, and warns of one that has started to wait. */
 export async function followPeers($: EngineInterface): Promise<void> {
   if (!cfg.showOtherSessions || isListing) return
   isListing = true
   try {
     // Nobody is looking at a `claude -p` run.
     if ((await $.session.surfaces()).length === 0) return
-    const peers = await listPeers($).catch(() => undefined)
+    const at = await $.clock.now()
+    const peers = (await listPeers($).catch(() => undefined))?.filter(p => !isLeftBehind(p, at))
     if (JSON.stringify((await readActivity($)).peers) !== JSON.stringify(peers)) await updateActivity($, a => ({ ...a, peers }))
     if (!peers) return
     const now = peers.filter(p => p.doing === 'waiting')

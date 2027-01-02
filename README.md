@@ -51,8 +51,8 @@ In Chinese (by default it follows Claude Code's own language; switch any time wi
 - **Other sessions line**, while you have any on this machine: how many wait for you (yellow, with the latest two by
   name, and for a single one what it waits for: a permission, a question), how many are working, and how
   many are idle, done and ready for your next prompt. Sessions in other terminals count, and background ones
-  (`claude --bg`), which can wait for you with no window open. It is read after each turn and every
-  `refreshSeconds`. Turn it off with `showOtherSessions`. In the fullscreen view a click on a part of the line
+  (`claude --bg`), which can wait for you with no window open. One left behind, with no process and started over a week ago,
+  is only in `/gauge-sessions`. It is read after each turn and every `refreshSeconds`. Turn it off with `showOtherSessions`. In the fullscreen view a click on a part of the line
   [switches to a session](#switching-to-another-session) it counts.
 
 Everything is grey except the bars, the model and the changed lines, and any other figure only turns colour when it needs attention.
