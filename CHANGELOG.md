@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.18.0 — 2026-12-31
+## 0.18.0 — 2027-01-02
 
 - Switch to another session from this one: `/gauge-sessions 1`, or a part of its name, brings its terminal
   forward, and in the fullscreen view so does a click on its part of the other sessions' line. In iTerm2 its
