@@ -109,6 +109,7 @@ export function draw(on: On): void {
   // The lines under the prompt's hint line: the repository, the context, the limits, the session, the other sessions.
   on('ui.render', { component: 'PromptHint' }, async ($, e, next) => {
     const hint = await next(e)
+    if (e.surface === 'desktop' && !cfg.showOnDesktop) return hint
     const s = await readSnap($)
     if (!s) return hint
     const { Box, Button, Text } = $.ui.resolve(e)

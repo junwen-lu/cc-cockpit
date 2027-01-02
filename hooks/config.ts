@@ -24,6 +24,8 @@ export type Config = {
   showOtherSessions: boolean
   /** The command that brings another session's terminal forward; empty for the ways known here. */
   jumpCommand: string
+  /** Draw the lines under the prompt in the desktop app too. */
+  showOnDesktop: boolean
   showSession: boolean
   showLastTurn: boolean
   turnFooter: boolean
@@ -55,6 +57,7 @@ export const DEFAULTS: Config = {
   showRepo: true,
   showOtherSessions: true,
   jumpCommand: '',
+  showOnDesktop: true,
   showSession: true,
   showLastTurn: true,
   turnFooter: true,
@@ -91,6 +94,7 @@ export function readConfig(o: PluginOptions): Config {
     showRepo: typeof o.showRepo === 'boolean' ? o.showRepo : DEFAULTS.showRepo,
     showOtherSessions: typeof o.showOtherSessions === 'boolean' ? o.showOtherSessions : DEFAULTS.showOtherSessions,
     jumpCommand: typeof o.jumpCommand === 'string' ? o.jumpCommand.trim() : DEFAULTS.jumpCommand,
+    showOnDesktop: typeof o.showOnDesktop === 'boolean' ? o.showOnDesktop : DEFAULTS.showOnDesktop,
     showSession: typeof o.showSession === 'boolean' ? o.showSession : DEFAULTS.showSession,
     showLastTurn: typeof o.showLastTurn === 'boolean' ? o.showLastTurn : DEFAULTS.showLastTurn,
     turnFooter: typeof o.turnFooter === 'boolean' ? o.turnFooter : DEFAULTS.turnFooter,

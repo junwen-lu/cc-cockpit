@@ -178,7 +178,7 @@ Fable 这类按模型计的每周额度，Claude Code 不提供给 mod。所以�
 
 ## 兼容性
 
-基于 Claude Code 的 mod 机制，在 2.1.346 上测试过。用量行在终端和桌面版都显示，每轮结束行只在终端显示。颜色取自当前主题，包括色盲和 16 色主题；设置了 `NO_COLOR` 时，进度条改用不同的方块区分。测试在 Linux、macOS 和 Windows 上运行。
+基于 Claude Code 的 mod 机制，在 2.1.346 上测试过。用量行在终端和桌面版都显示，每轮结束行只在终端显示。只想在桌面版隐藏用量行，把 `showOnDesktop` 设为 `false`；`/gauge-view off` 则是两边都隐藏。颜色取自当前主题，包括色盲和 16 色主题；设置了 `NO_COLOR` 时，进度条改用不同的方块区分。测试在 Linux、macOS 和 Windows 上运行。
 
 ## 设置
 
@@ -208,6 +208,7 @@ Fable 这类按模型计的每周额度，Claude Code 不提供给 mod。所以�
 | `showRepo` | true | 显示仓库、分支、未提交的改动和未推送的提交 |
 | `showOtherSessions` | true | 显示其他会话在做什么，并在有会话开始等你时提醒 |
 | `jumpCommand` | | [切到另一个会话](#切到另一个会话)时运行的命令；在 iTerm2 和 tmux 里留空即可 |
+| `showOnDesktop` | true | 在桌面版也显示用量行；`false` 表示只在终端显示，弹窗提醒和命令不受影响 |
 | `showSession` | true | 显示会话行 |
 | `showLastTurn` | true | 显示上一轮的增量和耗时 |
 | `turnFooter` | true | 在每轮结束行显示花费、输出速度、token 用量和 `⧉ 复制` 按钮 |

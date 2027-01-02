@@ -217,8 +217,8 @@ privately, see [SECURITY.md](SECURITY.md).
 
 ## Compatibility
 
-Made for Claude Code's mods, and tested with 2.1.346. The gauges draw in the terminal and the desktop app; the
-turn end line in the terminal only. The colours are the theme's own, the
+Made for Claude Code's mods, and tested with 2.1.346. The gauges draw in the terminal and the desktop app
+(turn them off in the app alone with `showOnDesktop`; `/gauge-view off` hides them everywhere); the turn end line in the terminal only. The colours are the theme's own, the
 colour-blind and 16-colour themes included; with `NO_COLOR` the bars tell their cells apart by shape. The tests run on Linux, macOS and Windows.
 
 ## Settings
@@ -249,6 +249,7 @@ Set these in `/config` (or when installing):
 | `showRepo` | true | the repository, its branch, uncommitted changes and unpushed commits |
 | `showOtherSessions` | true | what your other sessions are doing, and a warning when one starts waiting for you |
 | `jumpCommand` | | the command that [switches to another session](#switching-to-another-session); empty in iTerm2 and tmux, which need none |
+| `showOnDesktop` | true | the lines under the prompt in the desktop app too; `false` = in the terminal only |
 | `showSession` | true | the session line |
 | `showLastTurn` | true | what the last turn added and took |
 | `turnFooter` | true | cost, output speed, tokens and a `⧉ copy` button on each turn's end line |

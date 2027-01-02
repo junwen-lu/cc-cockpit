@@ -199,6 +199,28 @@ for (const surface of ['terminal', 'desktop'] as const) {
   })
 }
 
+test('with showOnDesktop off the gauges draw in the terminal only', { options: { showOnDesktop: false } }, async ($, on) => {
+  on('clock.now', () => ({ value: NOW }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('clock.after', () => ({ value: undefined }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  await $.session.measure({ ...sub, changed: ['context', 'rateLimits'] })
+  const under = async (surface: 'terminal' | 'desktop') => {
+    const ui = await $.ui.mount({
+      plugin: 'cc-cockpit',
+      surface,
+      component: 'PromptHint',
+      props: { isDraft: false, isWorking: false, hint: '' },
+    })
+    // Nothing to find when the mod adds nothing to the hint.
+    const text = JSON.stringify(await ui.find({ type: 'Box' })) ?? ''
+    await ui.unmount()
+    return text
+  }
+  expect(await under('desktop')).not.toContain('42%')
+  expect(await under('terminal')).toContain('42%')
+})
+
 for (const noColor of [undefined, '1']) {
   test(`a bar's cells differ by colour, or by glyph when NO_COLOR is ${noColor ?? 'not set'}`, async ($, on) => {
     on('clock.now', () => ({ value: NOW }))

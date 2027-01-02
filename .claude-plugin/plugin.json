@@ -110,6 +110,12 @@
       "description": "Run when you click a session on the other sessions' line, or type /gauge-sessions with its number: {tty} is its terminal device, {pid} its process and {id} its session id. No shell reads it. Leave it empty in iTerm2 and in tmux, which need none.",
       "default": ""
     },
+    "showOnDesktop": {
+      "type": "boolean",
+      "title": "Show in the desktop app",
+      "description": "Draw the lines under the prompt in the Claude desktop app too. Off, they draw in the terminal only; warnings and the /gauge commands still work in the app.",
+      "default": true
+    },
     "showSession": {
       "type": "boolean",
       "title": "Session summary",
